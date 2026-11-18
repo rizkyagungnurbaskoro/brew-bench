@@ -1,5 +1,5 @@
 # ---- build ----
-FROM swift:5.10-jammy AS build
+FROM swift:6.0-jammy AS build
 RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY Shared ./Shared
