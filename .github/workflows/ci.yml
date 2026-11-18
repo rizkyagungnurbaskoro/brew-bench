@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Tes engine resep
+        run: node engine/test.js
+      - name: Pastikan salinan engine di server dan app sama
+        run: |
+          cmp engine/engine.js Server/Resources/engine.js
+          cmp engine/engine.js iOS/BrewBench/Resources/engine.js
+
+  server:
+    runs-on: ubuntu-latest
+    container: swift:5.10-jammy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependensi sistem
+        run: apt-get update && apt-get install -y libsqlite3-dev
+      - name: Tes paket Shared
+        working-directory: Shared
+        run: swift test
+      - name: Build dan tes server
+        working-directory: Server
+        run: swift test
+
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: iOS
+        run: xcodegen generate
+      - name: Build dan tes (simulator)
+        working-directory: iOS
+        run: |
+          xcodebuild test \
+            -project BrewBench.xcodeproj \
+            -scheme BrewBench \
+            -destination 'platform=iOS Simulator,name=iPhone 15' \
+            CODE_SIGNING_ALLOWED=NO | tail -n 80

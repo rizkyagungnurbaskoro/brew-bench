@@ -1,0 +1,67 @@
+import Foundation
+import UIKit
+import AudioToolbox
+
+/// Timer brew. Waktu dihitung dari jam sistem, bukan dari jumlah tick, jadi tetap akurat
+/// walau app sempat tertahan.
+@MainActor
+final class BrewSession: ObservableObject {
+    let timeline: BrewTimeline
+    @Published private(set) var elapsed: Double = 0
+    @Published private(set) var running = false
+    @Published private(set) var started = false
+    @Published var soundOn = true
+
+    private var startedAt: Date?
+    private var accumulated: Double = 0
+    private var lastIndex: Int?
+
+    init(steps: [Step]) {
+        timeline = BrewTimeline(steps: steps)
+    }
+
+    var currentIndex: Int? { timeline.index(at: elapsed) }
+    var isDone: Bool { started && timeline.isDone(at: elapsed) }
+
+    func toggle() {
+        if running {
+            accumulated = elapsed
+            startedAt = nil
+            running = false
+        } else {
+            started = true
+            startedAt = Date()
+            running = true
+            lastIndex = timeline.index(at: elapsed)
+            feedback()
+        }
+    }
+
+    func reset() {
+        running = false
+        started = false
+        startedAt = nil
+        accumulated = 0
+        elapsed = 0
+        lastIndex = nil
+    }
+
+    func pause() {
+        if running { toggle() }
+    }
+
+    func tick(now: Date = Date()) {
+        guard running, let startedAt else { return }
+        elapsed = accumulated + now.timeIntervalSince(startedAt)
+        let idx = timeline.index(at: elapsed)
+        if let idx, idx != lastIndex {
+            lastIndex = idx
+            feedback()
+        }
+    }
+
+    private func feedback() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if soundOn { AudioServicesPlaySystemSound(1057) }
+    }
+}

@@ -1,0 +1,28 @@
+# Jalankan backend + Postgres lokal: docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: brewbench
+      POSTGRES_PASSWORD: brewbench
+      POSTGRES_DB: brewbench
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brewbench"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  api:
+    build:
+      context: .
+      dockerfile: Server/Dockerfile
+    environment:
+      DATABASE_URL: postgres://brewbench:brewbench@db:5432/brewbench
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+volumes:
+  dbdata:

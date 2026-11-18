@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+DerivedData/
+node_modules/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
