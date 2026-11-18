@@ -2,7 +2,7 @@
 
 Hub seduh kopi pribadi: 24 resep V60, Hario Switch, dan espresso yang angkanya ikut menyesuaikan dosis, roast, dan rasio, plus mode brew dengan timer, jurnal, rak beans, dan sinkron antar perangkat.
 
-> **Status jujur:** kode Swift (server dan iOS) ditulis tanpa compiler Swift, jadi belum pernah dikompilasi. Engine resep (JavaScript) sudah dites penuh. Jalankan CI atau build di Mac, lalu perbaiki error kompilasi yang muncul (kemungkinan kecil dan kecil-kecil). Lihat bagian "Langkah pertama".
+> **Status:** CI hijau di tiga job: engine (Node), server (Swift 6.0, Linux), dan app iOS (build + tes di simulator). Yang belum pernah dilakukan: dijalankan di perangkat nyata dan dipakai harian, jadi tampilan dan alur tetap perlu dicoba langsung dan disesuaikan.
 
 ## Isi repo
 
@@ -16,7 +16,7 @@ Hub seduh kopi pribadi: 24 resep V60, Hario Switch, dan espresso yang angkanya i
 
 Engine resep sengaja satu file JavaScript yang dijalankan lewat JavaScriptCore di iOS. Server menyajikannya di `GET /v1/engine`, jadi resep bisa diperbarui tanpa rilis app. Versi baru hanya dipakai kalau lebih tinggi dari versi bawaan dan lolos pemeriksaan di semua resep.
 
-## Langkah pertama (Mac)
+## Menjalankan app (Mac)
 
 ```sh
 brew install xcodegen
@@ -27,7 +27,7 @@ open BrewBench.xcodeproj
 
 1. Pilih target `BrewBench`, tab Signing, pilih Team lo.
 2. Run di iPhone. App langsung bisa dipakai offline.
-3. Kalau ada error kompilasi, kirim teks errornya, biasanya perbaikannya satu baris.
+3. Kalau ada yang aneh di layar atau alur, catat dan perbaiki per layar.
 
 ## Menjalankan server
 
