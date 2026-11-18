@@ -144,6 +144,7 @@ struct RecipeRow: View {
 }
 
 /// Memilih beans yang sedang dipakai dan mengatur roast otomatis.
+@MainActor
 func selectBean(_ bean: Bean, app: AppState) {
     if app.todayBeanID == bean.id.uuidString {
         app.todayBeanID = nil
