@@ -15,6 +15,7 @@ final class BrewSession: ObservableObject {
     private var startedAt: Date?
     private var accumulated: Double = 0
     private var lastIndex: Int?
+    private var lastCue: Int?
 
     init(steps: [Step]) {
         timeline = BrewTimeline(steps: steps)
@@ -38,6 +39,7 @@ final class BrewSession: ObservableObject {
     }
 
     func reset() {
+        lastCue = nil
         running = false
         started = false
         startedAt = nil
@@ -56,7 +58,17 @@ final class BrewSession: ObservableObject {
         let idx = timeline.index(at: elapsed)
         if let idx, idx != lastIndex {
             lastIndex = idx
+            lastCue = nil
             feedback()
+        }
+        // Hitung mundur 3-2-1 sebelum langkah berikutnya: getar ringan (dan bunyi pelan) tiap detik.
+        if let left = timeline.secondsToNext(at: elapsed) {
+            let sec = Int(left.rounded(.up))
+            if (1...3).contains(sec), sec != lastCue {
+                lastCue = sec
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if soundOn { AudioServicesPlaySystemSound(1103) }
+            }
         }
     }
 

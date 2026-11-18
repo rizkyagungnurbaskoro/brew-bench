@@ -60,6 +60,21 @@ Variabel lingkungan server: `DATABASE_URL` (Postgres), `PORT`, `LOG_LEVEL`.
 | GET | `/export` | Semua data milik akun. |
 | GET | `/engine` | Skrip engine resep dan versinya. |
 | GET | `/health` | Cek hidup. |
+| GET | `/catalog/version` | Versi katalog, jumlah entri, penyedia yang aktif. |
+| GET | `/catalog/gear?type=&q=&page=&per=` | Alat (grinder, dripper, switch, scale, kettle, machine). ETag, maks 100 per halaman. |
+| GET | `/catalog/beans?q=&origin=&process=&roast=` | Bean dari penyedia yang aktif, plus atribusi wajib. |
+| POST | `/catalog/custom/sync` | Alat dan detail bean buatan pengguna, privat per akun (last-write-wins, soft delete). |
+
+Katalog (`/v1/catalog`, dibatasi 120 permintaan per menit per IP) menggabungkan beberapa penyedia: seed kurasi
+(`Server/Resources/catalog_seed.json`), entri buatan pengguna, dan coffeeDB untuk bean. Adapter coffeeDB **mati secara
+default**; nyalakan dengan `COFFEEDB_ENABLED=1` dan `COFFEEDB_API_KEY=...` hanya setelah syaratnya cocok dengan pemakaian
+lo (gratis untuk non-komersial dengan kredit, tanpa redistribusi dataset). Kunci tidak pernah dikirim ke app.
+
+Seed katalog dibundel juga di app supaya picker jalan offline. Setelah mengubahnya, salin ke kedua tempat:
+
+```sh
+cp Server/Resources/catalog_seed.json iOS/BrewBench/Resources/catalog_seed.json
+```
 
 Sinkron memakai last-write-wins per baris berdasarkan `updatedAt`. Penghapusan adalah soft delete (`deletedAt`) supaya ikut tersebar ke perangkat lain.
 

@@ -19,6 +19,20 @@ final class Bean {
     var deletedAt: Date?
     var needsSync: Bool
 
+    // Detail katalog (tambahan, opsional supaya migrasi SwiftData aman). Tidak ikut BeanDTO;
+    // disinkronkan lewat entri katalog pribadi (/v1/catalog/custom) dengan id yang sama.
+    var catalogID: String? = nil
+    var origin: String? = nil
+    var region: String? = nil
+    var process: String? = nil
+    var variety: String? = nil
+    var altitudeM: Int? = nil
+    /// light, medium-light, medium, medium-dark, dark. `roast` tetap light/medium untuk engine.
+    var roastLevel: String? = nil
+    var certifications: [String]? = nil
+    var detailsUpdatedAt: Date? = nil
+    var detailsNeedSync: Bool = false
+
     init(id: UUID = UUID(), name: String, short: String = "", roaster: String = "", roast: String = "light",
          roastDate: Date? = nil, notes: [String] = [], about: String = "", recipeIDs: [String] = [], tip: String = "") {
         self.id = id
@@ -82,6 +96,16 @@ final class Brew {
     var updatedAt: Date
     var deletedAt: Date?
     var needsSync: Bool
+
+    // Alat yang dipakai (tambahan, opsional). Tersimpan di HP ini saja; belum ikut BrewDTO.
+    var grinderID: UUID? = nil
+    var grinderName: String? = nil
+    var dripperID: UUID? = nil
+    var dripperName: String? = nil
+    /// Dial-in: perubahan yang diterapkan untuk seduhan ini, suhu air, dan hasil espresso sebenarnya.
+    var changeSummary: String? = nil
+    var waterTempC: Double? = nil
+    var actualYieldG: Double? = nil
 
     init(id: UUID = UUID(), recipeID: String, recipeName: String, dose: Double, roast: String, ratio: Double,
          clicks: Int, seconds: Int, beanID: UUID? = nil, beanName: String = "", rating: Int = 0,

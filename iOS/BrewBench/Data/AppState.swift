@@ -5,6 +5,13 @@ enum AppTab: Hashable { case home, recipes, beans, learn, journal }
 
 struct RecipeRoute: Hashable { let id: String }
 
+struct ActiveBrew: Identifiable, Hashable {
+    let id = UUID()
+    let recipeID: String
+    /// Perubahan yang baru diterapkan, disorot di layar brew.
+    var highlight: String?
+}
+
 enum RecipeFilter: String, CaseIterable {
     case all, v60, esp, iced, exp, fav
     var title: String {
@@ -23,6 +30,28 @@ enum RecipeFilter: String, CaseIterable {
 final class Router: ObservableObject {
     @Published var tab: AppTab = .home
     @Published var recipePath: [RecipeRoute] = []
+    /// Filter bean di Jurnal (id bean), nil = semua.
+    @Published var journalBeanID: UUID?
+    /// Mode brew yang sedang terbuka. Satu tempat untuk membuka timer dari Pagi, resep, dan dial-in.
+    @Published var activeBrew: ActiveBrew?
+    /// Mode belajar espresso.
+    @Published var espressoLab: ActiveBrew?
+
+    func startBrew(_ recipeID: String, highlight: String? = nil) {
+        activeBrew = ActiveBrew(recipeID: recipeID, highlight: highlight)
+    }
+
+    /// Tunggu sheet atau layar penuh yang sedang tertutup selesai beranimasi, lalu buka mode brew.
+    func startBrewAfterDismiss(_ recipeID: String, highlight: String?) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            self?.startBrew(recipeID, highlight: highlight)
+        }
+    }
+
+    func openJournal(bean: UUID?) {
+        journalBeanID = bean
+        tab = .journal
+    }
 
     func openRecipe(_ id: String) {
         recipePath = [RecipeRoute(id: id)]
@@ -35,7 +64,10 @@ final class Router: ObservableObject {
 final class AppState: ObservableObject {
     private let d = UserDefaults.standard
 
+    /// Dosis untuk V60 dan Switch.
     @Published var dose: Int { didSet { d.set(dose, forKey: "dose") } }
+    /// Dosis espresso, terpisah supaya dosis V60 tidak terbawa ke basket espresso.
+    @Published var espDose: Int { didSet { d.set(espDose, forKey: "espDose") } }
     @Published var roast: Roast { didSet { d.set(roast.rawValue, forKey: "roast") } }
     /// Mengubah kekuatan membatalkan rasio manual V60, sama seperti versi web.
     @Published var strength: Strength { didSet { d.set(strength.rawValue, forKey: "strength"); if strength != oldValue { ratio = nil } } }
@@ -54,6 +86,8 @@ final class AppState: ObservableObject {
     init() {
         let dose = d.integer(forKey: "dose")
         self.dose = (10...30).contains(dose) ? dose : 20
+        let espDose = d.integer(forKey: "espDose")
+        self.espDose = Self.espDoseRange.contains(espDose) ? espDose : 18
         self.roast = Roast(rawValue: d.string(forKey: "roast") ?? "") ?? .light
         self.strength = Strength(rawValue: d.string(forKey: "strength") ?? "") ?? .pas
         let r = d.double(forKey: "ratio")
@@ -84,6 +118,21 @@ final class AppState: ObservableObject {
         lastSync = nil
     }
 
+    // MARK: Dosis per metode
+
+    static let filterDoseRange = 10...30
+    static let espDoseRange = 7...25
+
+    static func doseRange(espresso: Bool) -> ClosedRange<Int> { espresso ? espDoseRange : filterDoseRange }
+
+    func dose(espresso: Bool) -> Int { espresso ? espDose : dose }
+    func dose(for r: RecipeSummary) -> Int { dose(espresso: r.isEspresso) }
+
+    func setDose(_ value: Int, espresso: Bool) {
+        let v = min(Self.doseRange(espresso: espresso).upperBound, max(Self.doseRange(espresso: espresso).lowerBound, value))
+        if espresso { espDose = v } else { dose = v }
+    }
+
     // MARK: Rasio
 
     func ratioOverride(for r: RecipeSummary) -> Double? {
@@ -110,6 +159,33 @@ final class AppState: ObservableObject {
     func setClickOffset(_ value: Int, for id: String) {
         objectWillChange.send()
         d.set(value, forKey: offsetKey(id))
+    }
+
+    // MARK: Penyesuaian dial-in per resep
+
+    func tempOffset(for id: String) -> Int { d.integer(forKey: "tempOffset.\(id)") }
+    func setTempOffset(_ v: Int, for id: String) {
+        objectWillChange.send()
+        d.set(min(6, max(-8, v)), forKey: "tempOffset.\(id)")
+    }
+
+    /// Detik tambahan rendam Switch (katup dibuka lebih lambat kalau positif).
+    func steepOffset(for id: String) -> Int { d.integer(forKey: "steepOffset.\(id)") }
+    func setSteepOffset(_ v: Int, for id: String) {
+        objectWillChange.send()
+        d.set(min(180, max(-120, v)), forKey: "steepOffset.\(id)")
+    }
+
+    /// Resep yang terakhir diseduh, untuk "Seduh sekarang" di Pagi.
+    var lastRecipeID: String? {
+        get { d.string(forKey: "lastRecipeID") }
+        set { objectWillChange.send(); d.set(newValue, forKey: "lastRecipeID") }
+    }
+
+    /// Metode yang dipilih saat onboarding. Kosong berarti semua.
+    var methods: Set<String> {
+        get { Set(d.stringArray(forKey: "methods") ?? []) }
+        set { objectWillChange.send(); d.set(Array(newValue).sorted(), forKey: "methods") }
     }
 
     // MARK: Catatan per resep

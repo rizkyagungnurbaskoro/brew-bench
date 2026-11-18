@@ -9,3 +9,7 @@ node_modules/
 *.sqlite-shm
 *.sqlite-wal
 .env
+
+# Output build lokal dan file yang dibuat XcodeGen
+iOS/build/
+iOS/BrewBench/Info.plist

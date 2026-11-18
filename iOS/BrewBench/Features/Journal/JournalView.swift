@@ -4,7 +4,22 @@ import BrewShared
 
 @MainActor
 struct JournalView: View {
-    @Query(filter: #Predicate<Brew> { $0.deletedAt == nil }, sort: \Brew.brewedAt, order: .reverse) private var brews: [Brew]
+    @EnvironmentObject private var router: Router
+    @EnvironmentObject private var app: AppState
+    @Query(filter: #Predicate<Brew> { $0.deletedAt == nil }, sort: \Brew.brewedAt, order: .reverse) private var allBrews: [Brew]
+    @Query(filter: #Predicate<Bean> { $0.deletedAt == nil }, sort: \Bean.name) private var beans: [Bean]
+
+    /// Seduhan sesuai filter bean (dari tab Beans atau chip di atas daftar).
+    private var brews: [Brew] {
+        guard let id = router.journalBeanID else { return allBrews }
+        return allBrews.filter { $0.beanID == id }
+    }
+
+    /// Bean yang punya seduhan, untuk chip filter.
+    private var brewedBeans: [Bean] {
+        let ids = Set(allBrews.compactMap(\.beanID))
+        return beans.filter { ids.contains($0.id) }
+    }
 
     private var rated: [Brew] { brews.filter { $0.rating > 0 } }
 
@@ -22,42 +37,63 @@ struct JournalView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: NBSpace.section) {
                     NBHeader(kicker: "\(brews.count) seduhan", title: "Jurnal")
+                    if !brewedBeans.isEmpty { beanFilter }
                     if brews.isEmpty {
-                        NBCard(fill: NB.yellow) {
-                            Text("Belum ada catatan").font(.nbH3).foregroundStyle(NB.ink)
-                            Text("Selesai brew, tekan Selesai, catat lalu simpan. Setelah beberapa seduhan, pola rasa lo mulai kelihatan.")
-                                .font(.nbBody).foregroundStyle(NB.ink)
+                        NBEmptyState(art: .droplet, title: "Belum ada catatan",
+                                     message: "Seduh, tekan Selesai, lalu ketuk rasanya. Setelah beberapa seduhan, pola rasa lo mulai kelihatan.") {
+                            Button { router.startBrew(app.lastRecipeID ?? "hoffmann") } label: {
+                                Label("Seduh cangkir pertama", systemImage: "play.fill")
+                            }
+                            .buttonStyle(NBButtonStyle(fill: NB.lime))
                         }
                     } else {
-                        HStack(spacing: 10) {
-                            stat("Total", "\(brews.count)", NB.blue)
-                            stat("Rata-rata", average, NB.lime)
-                            stat("Paling sering", topRecipe, NB.pink)
+                        // Nama resep bisa panjang, jadi "Paling sering" dapat baris sendiri dan boleh membungkus.
+                        VStack(spacing: NBSpace.s) {
+                            HStack(spacing: NBSpace.s) {
+                                stat("Total", "\(brews.count)", NB.blue, "number")
+                                stat("Rata-rata", average, NB.lime, "star.fill")
+                            }
+                            stat("Paling sering", topRecipe, NB.yellow, "trophy.fill")
                         }
                         ForEach(brews) { b in BrewCard(brew: b, showActions: true) }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .nbPage()
             }
             .nbScreen()
             .toolbar(.hidden, for: .navigationBar)
         }
     }
 
-    private func stat(_ title: String, _ value: String, _ fill: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced))
-            Text(value).font(.nbMono(18)).lineLimit(1).minimumScaleFactor(0.5)
+    private var beanFilter: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: NBSpace.xs) {
+                NBChip(title: "Semua bean", selected: router.journalBeanID == nil, fill: NB.lime) { router.journalBeanID = nil }
+                ForEach(brewedBeans) { b in
+                    NBChip(title: b.short.isEmpty ? b.name : b.short, selected: router.journalBeanID == b.id, fill: NB.green,
+                           systemImage: "leaf.fill") { router.journalBeanID = router.journalBeanID == b.id ? nil : b.id }
+                }
+            }
+            .padding(.vertical, NBSpace.xxs)
+        }
+    }
+
+    private func stat(_ title: String, _ value: String, _ fill: Color, _ icon: String) -> some View {
+        VStack(alignment: .leading, spacing: NBSpace.xxs) {
+            HStack(spacing: NBSpace.xxs) {
+                Image(systemName: icon).font(.nbLabel)
+                NBLabel(title)
+            }
+            Text(value).font(.nbMonoValue)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(NB.ink)
-        .padding(12)
+        .padding(.horizontal, NBSpace.m)
+        .padding(.vertical, NBSpace.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nbBox(fill, radius: 14, shadow: 3)
-        .padding(.trailing, 3)
-        .padding(.bottom, 3)
+        .nbBox(fill, radius: NBRadius.md)
     }
 }
 
@@ -71,66 +107,87 @@ struct BrewCard: View {
     @EnvironmentObject private var engineStore: EngineStore
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var sync: SyncService
+    @EnvironmentObject private var gearStore: GearStore
     @State private var confirmDelete = false
 
     var body: some View {
         NBCard {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: NBSpace.s) {
+                NBMethodBadge(method: method, size: 40)
+                VStack(alignment: .leading, spacing: NBSpace.xxs) {
                     Text(brew.recipeName).font(.nbH3).foregroundStyle(NB.ink)
                     Text(brew.brewedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
-                        .font(.nbMono(12, weight: .regular)).foregroundStyle(NB.muted)
+                        .font(.nbMonoSmall).foregroundStyle(NB.muted)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if brew.rating > 0 {
-                    Text(String(repeating: "★", count: brew.rating))
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(NB.ink)
+                    HStack(spacing: 0) {
+                        ForEach(0..<brew.rating, id: \.self) { _ in Image(systemName: "star.fill") }
+                    }
+                    .font(.nbLabel).foregroundStyle(NB.ink)
+                    .accessibilityElement()
+                    .accessibilityLabel("\(brew.rating) bintang")
                 }
             }
-            Text(numbers).font(.nbMono(13, weight: .regular)).foregroundStyle(NB.ink)
-            if !brew.beanName.isEmpty { NBTag(text: brew.beanName, fill: NB.purple) }
+            Text(numbers).font(.nbMonoBody).foregroundStyle(NB.ink)
+            let gear = [brew.grinderName, brew.dripperName].compactMap { $0 }
+            if !gear.isEmpty {
+                Label(gear.joined(separator: " · "), systemImage: "wrench.and.screwdriver.fill").font(.nbSmall).foregroundStyle(NB.muted)
+            }
+            if !brew.beanName.isEmpty { NBTag(text: brew.beanName, fill: NB.green, systemImage: "leaf.fill") }
             if !brew.tags.isEmpty {
-                FlowLayout(spacing: 6) { ForEach(brew.tags, id: \.self) { NBTag(text: $0, fill: NB.lime) } }
+                FlowLayout(spacing: NBSpace.xs) { ForEach(brew.tags, id: \.self) { NBTag(text: $0, fill: NB.lime) } }
             }
             if !brew.note.isEmpty { Text(brew.note).font(.nbBody).foregroundStyle(NB.muted) }
             if showActions {
-                HStack(spacing: 10) {
-                    Button("Seduh lagi") { rebrew() }
-                        .buttonStyle(NBButtonStyle(fill: NB.lime, radius: 12, minHeight: 44))
+                FlowLayout(spacing: NBSpace.item) {
+                    Button { rebrew() } label: { Label("Seduh lagi", systemImage: "arrow.counterclockwise") }
+                        .buttonStyle(NBButtonStyle(fill: NB.lime, radius: NBRadius.md, minHeight: 44))
                     if confirmDelete {
-                        Button("Ya, hapus") { remove() }
-                            .buttonStyle(NBButtonStyle(fill: NB.pink, radius: 12, minHeight: 44))
-                        Button("Batal") { confirmDelete = false }
-                            .buttonStyle(NBButtonStyle(fill: NB.surface, radius: 12, minHeight: 44))
+                        Button { remove() } label: { Label("Ya, hapus", systemImage: "trash.fill") }
+                            .buttonStyle(NBButtonStyle(fill: NB.pink, radius: NBRadius.md, minHeight: 44))
+                        Button { confirmDelete = false } label: { Label("Batal", systemImage: "xmark") }
+                            .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 44))
                     } else {
-                        Button("Hapus") { confirmDelete = true }
-                            .buttonStyle(NBButtonStyle(fill: NB.surface, radius: 12, minHeight: 44))
+                        Button { confirmDelete = true } label: { Label("Hapus", systemImage: "trash") }
+                            .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 44))
                     }
                 }
             }
         }
     }
 
+    private var method: BrewMethod {
+        engineStore.engine.recipe(brew.recipeID).map(BrewMethod.init) ?? .v60
+    }
+
+    /// Setelan giling seduhan ini. Diterjemahkan ke grinder default hanya kalau seduhan memakai grinder itu;
+    /// selain itu tampil apa adanya dalam klik R3 (angka yang disimpan).
+    private var clicksText: String {
+        let current = GearShelf.defaultItem(.grinder, in: context)
+        if brew.grinderID == nil || brew.grinderID == current?.id {
+            return gearStore.gear.grinder.settingText(engineClicks: brew.clicks, espresso: method == .espresso)
+        }
+        return "\(brew.clicks) klik R3"
+    }
+
     private var numbers: String {
-        var parts = ["\(Int(brew.dose)) g", fmtRatio(brew.ratio), "\(brew.clicks) klik"]
+        var parts = ["\(Int(brew.dose)) g", fmtRatio(brew.ratio), "\(clicksText)"]
         if brew.seconds > 0 { parts.append(fmtClock(Double(brew.seconds))) }
         return parts.joined(separator: " · ")
     }
 
     /// Memuat ulang pengaturan seduhan ini: dosis, roast, rasio, dan geseran klik.
+    /// Muat ulang setelan seduhan ini lalu langsung buka timer.
     private func rebrew() {
-        guard let recipe = engineStore.engine.recipe(brew.recipeID) else { return }
-        app.dose = min(30, max(10, Int(brew.dose.rounded())))
-        app.roast = Roast(rawValue: brew.roast) ?? .light
-        app.setRatio(recipe.fixedRatio ? nil : brew.ratio, for: recipe)
-        if let base = engineStore.engine.build(id: recipe.id, dose: Double(app.dose), roast: app.roast,
-                                               strength: app.strength, ratio: app.ratioOverride(for: recipe)) {
-            app.setClickOffset(brew.clicks - base.clicks, for: recipe.id)
-        }
-        router.openRecipe(recipe.id)
+        guard engineStore.engine.recipe(brew.recipeID) != nil else { return }
+        Rebrew.load(brew, app: app, engine: engineStore.engine)
+        if let id = brew.beanID { app.todayBeanID = id.uuidString }
+        router.startBrew(brew.recipeID, highlight: "Setelan dari \(brew.brewedAt.formatted(.dateTime.day().month(.abbreviated)))")
     }
 
     private func remove() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
         brew.deletedAt = Date().roundedToMillis
         brew.touch()
         try? context.save()

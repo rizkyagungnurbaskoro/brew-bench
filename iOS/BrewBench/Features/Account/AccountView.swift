@@ -6,6 +6,7 @@ import BrewShared
 struct AccountView: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var sync: SyncService
+    @EnvironmentObject private var gearStore: GearStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
 
@@ -16,29 +17,32 @@ struct AccountView: View {
     @State private var error: String?
     @State private var confirmDelete = false
     @State private var exportURL: URL?
+    @State private var editGear = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: NBSpace.section) {
                 HStack {
                     Text("Akun").font(.nbTitle).foregroundStyle(NB.ink)
                     Spacer()
-                    Button("Tutup") { dismiss() }.buttonStyle(.nb)
+                    Button { dismiss() } label: { Label("Tutup", systemImage: "xmark") }.buttonStyle(.nb)
                 }
 
                 NBCard {
-                    NBLabel("Nama di sapaan")
+                    NBSectionHeader(title: "Nama di sapaan", systemName: "person.fill", fill: NB.yellow, compact: true)
                     TextField("Nama lo", text: $app.displayName)
-                        .padding(12).nbBox(NB.surface2, radius: 12, shadow: 2).padding(.trailing, 2)
+                        .nbField(NB.surface2)
                 }
 
+                gearCard
+
                 NBCard(fill: NB.blue) {
-                    NBLabel("Alamat server")
+                    NBSectionHeader(title: "Alamat server", systemName: "server.rack", fill: NB.surface, compact: true)
                     TextField("http://192.168.1.10:8080", text: $app.serverURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                        .padding(12).nbBox(NB.surface, radius: 12, shadow: 2).padding(.trailing, 2)
+                        .nbField(NB.surface)
                     Text("Data tetap tersimpan di HP walau server mati. Server hanya dipakai untuk sinkron antar perangkat.")
                         .font(.nbSmall).foregroundStyle(NB.ink)
                 }
@@ -46,75 +50,104 @@ struct AccountView: View {
                 if app.isLoggedIn { loggedIn } else { loggedOut }
 
                 if let error {
-                    Text(error).font(.nbBody).foregroundStyle(NB.ink)
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .nbBox(NB.pink, radius: 12, shadow: 2).padding(.trailing, 2)
+                    Label(error, systemImage: "exclamationmark.triangle.fill").font(.nbBody).foregroundStyle(NB.ink)
+                        .nbInset(NB.pink)
                 }
 
                 NBCard {
-                    Text("Data lo").font(.nbH3).foregroundStyle(NB.ink)
+                    NBSectionHeader(title: "Data lo", systemName: "externaldrive.fill", fill: NB.lime, compact: true)
                     if let exportURL {
-                        ShareLink(item: exportURL) { Text("Bagikan file cadangan") }
+                        ShareLink(item: exportURL) { Label("Bagikan file cadangan", systemImage: "square.and.arrow.up") }
                             .buttonStyle(.nb)
                     } else {
-                        Button("Siapkan cadangan JSON") { exportURL = makeExport() }
+                        Button { exportURL = makeExport() } label: { Label("Siapkan cadangan JSON", systemImage: "doc.badge.plus") }
                             .buttonStyle(.nb)
                     }
                     Text("Berisi bean, jurnal, dan favorit. Simpan di iCloud Drive atau kirim ke diri sendiri.")
                         .font(.nbSmall).foregroundStyle(NB.muted)
                 }
             }
-            .padding(20)
+            .nbSheetPage()
         }
         .background(NB.yellow.ignoresSafeArea())
+        .nbTypeCap()
+        .sheet(isPresented: $editGear) { GearShelfView() }
+    }
+
+    private var gearCard: some View {
+        let g = gearStore.gear
+        return NBCard {
+            NBSectionHeader(title: "Peralatan", systemName: "wrench.and.screwdriver.fill", fill: NB.orange, compact: true)
+            VStack(alignment: .leading, spacing: NBSpace.s) {
+                gearRow(.grinder, "Grinder", "\(g.grinder.name) · \(g.grinder.clicksPerRotation) klik/putaran")
+                gearRow(.v60(), "V60", "\(g.v60Size.rawValue) · \(g.v60Material.title)" + (g.hasSwitch ? " · Switch \(g.switchSize.rawValue)" : ""))
+                gearRow(.scale, "Timbangan", (g.scaleHasTimer ? "Dengan timer" : "Tanpa timer") + " · \(g.scaleResolution.title)")
+                gearRow(.kettle(tempControl: g.kettleTempControl), "Kettle", [g.kettleGooseneck ? "Leher angsa" : "Biasa", g.kettleTempControl ? "atur suhu" : "tanpa atur suhu"].joined(separator: " · "))
+                gearRow(.espressoCup, "Espresso", (g.hasEspressoMachine ? (g.espressoMachine.isEmpty ? "Mesin ada" : g.espressoMachine) : "Belum ada mesin") + " · basket \(g.basketSize) g")
+            }
+            Button { editGear = true } label: { Label("Buka rak alat", systemImage: "wrench.and.screwdriver") }
+                .buttonStyle(.nb)
+        }
+    }
+
+    private func gearRow(_ art: NBArtKind, _ title: String, _ value: String) -> some View {
+        HStack(alignment: .center, spacing: NBSpace.s) {
+            NBArtBadge(kind: art, fill: NB.surface2, size: 36)
+            VStack(alignment: .leading, spacing: NBSpace.xxs) {
+                NBLabel(title)
+                Text(value).font(.nbSmall).foregroundStyle(NB.ink).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var loggedOut: some View {
         NBCard {
-            Text(register ? "Buat akun" : "Masuk").font(.nbH3).foregroundStyle(NB.ink)
+            NBSectionHeader(title: register ? "Buat akun" : "Masuk", systemName: "person.crop.circle.fill", fill: NB.lime, compact: true)
             TextField("Email", text: $email)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.emailAddress)
                 .textContentType(.username)
-                .padding(12).nbBox(NB.surface2, radius: 12, shadow: 2).padding(.trailing, 2)
+                .nbField(NB.surface2)
             SecureField("Password, minimal 8 karakter", text: $password)
                 .textContentType(register ? .newPassword : .password)
-                .padding(12).nbBox(NB.surface2, radius: 12, shadow: 2).padding(.trailing, 2)
+                .nbField(NB.surface2)
             Button { submit() } label: {
-                Text(busy ? "Tunggu..." : (register ? "Daftar" : "Masuk")).frame(maxWidth: .infinity)
+                Label(busy ? "Tunggu..." : (register ? "Daftar" : "Masuk"), systemImage: "arrow.right.circle.fill").frame(maxWidth: .infinity)
             }
-            .buttonStyle(NBButtonStyle(fill: NB.lime, radius: 14, minHeight: 52))
+            .buttonStyle(NBButtonStyle(fill: NB.lime, radius: NBRadius.md, minHeight: 52))
             .disabled(busy || email.isEmpty || password.count < 8)
-            Button(register ? "Sudah punya akun? Masuk" : "Belum punya akun? Daftar") { register.toggle(); error = nil }
-                .font(.system(size: 14, weight: .bold)).foregroundStyle(NB.ink)
+            Button { register.toggle(); error = nil } label: {
+                Label(register ? "Sudah punya akun? Masuk" : "Belum punya akun? Daftar", systemImage: "arrow.left.arrow.right")
+            }
+            .font(.nbStrong).foregroundStyle(NB.ink).frame(minHeight: 44)
         }
     }
 
     private var loggedIn: some View {
         NBCard(fill: NB.green) {
-            Text("Tersambung").font(.nbH3).foregroundStyle(NB.ink)
-            Text(app.userEmail ?? "").font(.nbMono(13, weight: .regular)).foregroundStyle(NB.ink)
+            NBSectionHeader(title: "Tersambung", systemName: "checkmark.icloud.fill", fill: NB.surface, compact: true)
+            Text(app.userEmail ?? "").font(.nbMonoBody).foregroundStyle(NB.ink)
             Text(syncLine).font(.nbSmall).foregroundStyle(NB.ink)
-            HStack(spacing: 10) {
-                Button(sync.isSyncing ? "Sinkron..." : "Sinkron sekarang") { Task { await sync.sync() } }
-                    .buttonStyle(NBButtonStyle(fill: NB.surface, radius: 12, minHeight: 44))
+            FlowLayout(spacing: NBSpace.item) {
+                Button { Task { await sync.sync() } } label: { Label(sync.isSyncing ? "Sinkron..." : "Sinkron sekarang", systemImage: "arrow.triangle.2.circlepath") }
+                    .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 44))
                     .disabled(sync.isSyncing)
-                Button("Keluar") { Task { await sync.logout() } }
-                    .buttonStyle(NBButtonStyle(fill: NB.surface, radius: 12, minHeight: 44))
+                Button { Task { await sync.logout() } } label: { Label("Keluar", systemImage: "rectangle.portrait.and.arrow.right") }
+                    .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 44))
             }
             if confirmDelete {
                 Text("Akun dan semua data di server dihapus permanen. Data di HP ini tetap ada.")
                     .font(.nbSmall).foregroundStyle(NB.ink)
-                HStack(spacing: 10) {
-                    Button("Ya, hapus akun") { deleteAccount() }
-                        .buttonStyle(NBButtonStyle(fill: NB.pink, radius: 12, minHeight: 44))
-                    Button("Batal") { confirmDelete = false }
-                        .buttonStyle(NBButtonStyle(fill: NB.surface, radius: 12, minHeight: 44))
+                FlowLayout(spacing: NBSpace.item) {
+                    Button { deleteAccount() } label: { Label("Ya, hapus akun", systemImage: "trash.fill") }
+                        .buttonStyle(NBButtonStyle(fill: NB.pink, radius: NBRadius.md, minHeight: 44))
+                    Button { confirmDelete = false } label: { Label("Batal", systemImage: "xmark") }
+                        .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 44))
                 }
             } else {
-                Button("Hapus akun") { confirmDelete = true }
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(NB.ink)
+                Button { confirmDelete = true } label: { Label("Hapus akun", systemImage: "trash") }
+                    .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 44))
             }
         }
     }
