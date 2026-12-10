@@ -10,6 +10,8 @@ struct ActiveBrew: Identifiable, Hashable {
     let recipeID: String
     /// Perubahan yang baru diterapkan, disorot di layar brew.
     var highlight: String?
+    /// Resep tersimpan BeanLog (id versi), bukan template adaptif. Hanya di mode BeanLog.
+    var savedVersionID: String? = nil
 }
 
 enum RecipeFilter: String, CaseIterable {
@@ -39,6 +41,11 @@ final class Router: ObservableObject {
 
     func startBrew(_ recipeID: String, highlight: String? = nil) {
         activeBrew = ActiveBrew(recipeID: recipeID, highlight: highlight)
+    }
+
+    /// Seduh resep tersimpan BeanLog (versi yang tidak berubah) dengan timer yang sama.
+    func startSavedRecipe(versionID: String) {
+        activeBrew = ActiveBrew(recipeID: "beanlog:\(versionID)", savedVersionID: versionID)
     }
 
     /// Tunggu sheet atau layar penuh yang sedang tertutup selesai beranimasi, lalu buka mode brew.

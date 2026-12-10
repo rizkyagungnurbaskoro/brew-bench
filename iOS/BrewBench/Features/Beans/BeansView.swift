@@ -11,11 +11,40 @@ struct BeansView: View {
     @State private var editing: Bean?
     @State private var timeline: Bean?
     @State private var adding = false
+    @EnvironmentObject private var beanlog: BeanLogConnection
+    /// Mode BeanLog: rak BeanLog atau rak lokal (keduanya tetap ada, tidak dicampur).
+    @State private var showLocal = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: NBSpace.section) {
+                    if beanlog.isConnected {
+                        NBSegment(options: [(false, L10n.BeanLog.title), (true, "Rak lokal")], selection: $showLocal)
+                            .accessibilityIdentifier("beans.mode")
+                    }
+                    if beanlog.isConnected && !showLocal {
+                        ConnectedShelfView()
+                    } else {
+                        localShelf
+                    }
+                }
+                .nbPage()
+            }
+            .nbScreen()
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $editing) { bean in BeanEditView(bean: bean) }
+            .sheet(item: $timeline) { bean in BeanTimelineView(bean: bean) }
+            .sheet(isPresented: $adding) { BeanCatalogPicker { adding = false } }
+            .onAppear {
+                if ScreenshotRoute.is(.beanpicker) { adding = true }
+                if ScreenshotRoute.is(.timeline) { timeline = beans.first { $0.name.contains("Bura") } ?? beans.first }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var localShelf: some View {
                     HStack(alignment: .bottom, spacing: NBSpace.s) {
                         NBHeader(kicker: "\(beans.count) di rak", title: "Beans")
                         Button { adding = true } label: { Label("Tambah", systemImage: "plus") }
@@ -31,19 +60,6 @@ struct BeansView: View {
                     ForEach(beans) { bean in
                         beanCard(bean)
                     }
-                }
-                .nbPage()
-            }
-            .nbScreen()
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $editing) { bean in BeanEditView(bean: bean) }
-            .sheet(item: $timeline) { bean in BeanTimelineView(bean: bean) }
-            .sheet(isPresented: $adding) { BeanCatalogPicker { adding = false } }
-            .onAppear {
-                if ScreenshotRoute.is(.beanpicker) { adding = true }
-                if ScreenshotRoute.is(.timeline) { timeline = beans.first { $0.name.contains("Bura") } ?? beans.first }
-            }
-        }
     }
 
     private func color(_ b: Bean) -> Color {

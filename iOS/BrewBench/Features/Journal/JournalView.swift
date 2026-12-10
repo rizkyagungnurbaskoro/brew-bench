@@ -34,10 +34,32 @@ struct JournalView: View {
         return counts.max(by: { $0.value < $1.value })?.key ?? "-"
     }
 
+    @EnvironmentObject private var beanlog: BeanLogConnection
+    @State private var showLocal = false
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: NBSpace.section) {
+                    if beanlog.isConnected {
+                        NBSegment(options: [(false, L10n.BeanLog.title), (true, "Jurnal lokal")], selection: $showLocal)
+                            .accessibilityIdentifier("journal.mode")
+                    }
+                    if beanlog.isConnected && !showLocal {
+                        ConnectedJournalView()
+                    } else {
+                        localJournal
+                    }
+                }
+                .nbPage()
+            }
+            .nbScreen()
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    @ViewBuilder
+    private var localJournal: some View {
                     NBHeader(kicker: "\(brews.count) seduhan", title: "Jurnal")
                     if !brewedBeans.isEmpty { beanFilter }
                     if brews.isEmpty {
@@ -59,12 +81,6 @@ struct JournalView: View {
                         }
                         ForEach(brews) { b in BrewCard(brew: b, showActions: true) }
                     }
-                }
-                .nbPage()
-            }
-            .nbScreen()
-            .toolbar(.hidden, for: .navigationBar)
-        }
     }
 
     private var beanFilter: some View {

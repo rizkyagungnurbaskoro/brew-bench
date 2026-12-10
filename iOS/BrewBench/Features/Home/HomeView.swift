@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var showAccount = false
     @State private var showShelf = false
     @State private var explainer: ExplainerTopic?
+    @EnvironmentObject private var beanlog: BeanLogConnection
 
     /// Resep untuk "Seduh sekarang": terakhir diseduh, lalu saran bean hari ini.
     private var primaryRecipe: RecipeSummary? {
@@ -62,8 +63,11 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: NBSpace.xl) {
                     header
-                    if let r = primaryRecipe { brewNowCard(r) }
-                    if let b = todaysBrew { todaysCupCard(b) }
+                    if beanlog.isConnected {
+                        ConnectedHomeCard(recipe: primaryRecipe)
+                    } else if let r = primaryRecipe { brewNowCard(r) }
+                    // Mode BeanLog: jurnal lokal tidak dicampur ke Pagi.
+                    if !beanlog.isConnected, let b = todaysBrew { todaysCupCard(b) }
                     quickAccess
                     favoritesSection
                     if let tip { tipCard(tip) }

@@ -9,6 +9,8 @@ struct BrewBenchApp: App {
     @StateObject private var sync = SyncService()
     @StateObject private var gearStore = GearStore()
     @StateObject private var catalog = CatalogService()
+    /// BeanLog-connected mode (separate stores per workspace; off until an explicit sign-in).
+    @StateObject private var beanlog = BeanLogConnection()
     private let container: ModelContainer
 
     init() {
@@ -29,6 +31,7 @@ struct BrewBenchApp: App {
                 .environmentObject(sync)
                 .environmentObject(gearStore)
                 .environmentObject(catalog)
+                .environmentObject(beanlog)
                 .modelContainer(container)
                 .preferredColorScheme(.light)
         }
