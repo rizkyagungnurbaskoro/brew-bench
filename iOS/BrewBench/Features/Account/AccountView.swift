@@ -26,6 +26,7 @@ struct AccountView: View {
                     Text("Akun").font(.nbTitle).foregroundStyle(NB.ink)
                     Spacer()
                     Button { dismiss() } label: { Label("Tutup", systemImage: "xmark") }.buttonStyle(.nb)
+                        .accessibilityIdentifier("account.close")
                 }
 
                 NBCard {
@@ -35,6 +36,8 @@ struct AccountView: View {
                 }
 
                 gearCard
+
+                BeanLogAccountCard()
 
                 NBCard(fill: NB.blue) {
                     NBSectionHeader(title: "Alamat server", systemName: "server.rack", fill: NB.surface, compact: true)

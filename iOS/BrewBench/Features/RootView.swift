@@ -9,6 +9,7 @@ struct RootView: View {
     @EnvironmentObject private var sync: SyncService
     @EnvironmentObject private var gearStore: GearStore
     @EnvironmentObject private var catalog: CatalogService
+    @EnvironmentObject private var beanlog: BeanLogConnection
     @State private var showGearSetup = false
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
@@ -51,6 +52,7 @@ struct RootView: View {
             if ScreenshotRoute.is(.gear, .onboarding) || (!gearStore.gear.onboarded && !screenshotOther) { showGearSetup = true }
         }
         .task {
+            engineStore.useBundledOnly(beanlog.isConnected)
             SeedData.seedBeansIfNeeded(context)
             ScreenshotRoute.apply(router: router, context: context, app: app)
             sync.attach(context: context, app: app, engineStore: engineStore)
@@ -58,10 +60,13 @@ struct RootView: View {
             await sync.syncIfPossible()
             await sync.refreshEngine()
             await catalog.refresh()
+            if beanlog.isConnected { await beanlog.syncNow() }
         }
+        .onChange(of: beanlog.isConnected) { _, connected in engineStore.useBundledOnly(connected) }
         .onChange(of: phase) { _, newPhase in
             if newPhase == .active {
                 Task { await sync.syncIfPossible() }
+                if beanlog.isConnected { beanlog.scheduleSync(after: 0.5) }
             }
         }
     }

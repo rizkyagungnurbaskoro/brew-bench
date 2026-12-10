@@ -10,28 +10,51 @@ struct BrewLauncher: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var engineStore: EngineStore
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var beanlog: BeanLogConnection
     @Query(filter: #Predicate<Bean> { $0.deletedAt == nil }) private var beans: [Bean]
 
     var body: some View {
-        if let recipe = engineStore.engine.recipe(active.recipeID),
+        if let versionID = active.savedVersionID {
+            savedRecipe(versionID)
+        } else if let recipe = engineStore.engine.recipe(active.recipeID),
            let model = engineStore.engine.build(id: recipe.id, dose: Double(app.dose(for: recipe)), roast: app.roast,
                                                 strength: app.strength, ratio: app.ratioOverride(for: recipe)) {
-            let bean = beans.first { $0.id.uuidString == app.todayBeanID }
+            let connected = beanlog.templateContext(recipe: recipe, model: model, app: app, engine: engineStore.engine)
+            // Mode BeanLog tidak memakai bean lokal: rak lokal dan rak BeanLog terpisah.
+            let bean = connected == nil ? beans.first { $0.id.uuidString == app.todayBeanID } : nil
             let adjust = bean.map { BeanRules.adjust($0.ruleInput(espresso: model.isEspresso)) } ?? .init()
             let steps = StepAdjust.shiftValve(model.steps, by: Double(app.steepOffset(for: model.id)))
             BrewView(model: model, recipe: recipe, steps: steps, dose: app.dose(for: recipe), ratio: app.effectiveRatio(for: recipe),
-                     clicks: DialInApply.clicksNow(model, app: app), roast: app.roast, beanID: bean?.id, beanName: bean?.name ?? "",
+                     clicks: DialInApply.clicksNow(model, app: app), roast: app.roast, beanID: bean?.id,
+                     beanName: connected?.coffeeName ?? bean?.name ?? "",
                      adjustment: adjust, tempC: DialInApply.tempNow(model, app: app) + adjust.tempDeltaC,
-                     highlight: active.highlight) { router.activeBrew = nil }
+                     highlight: active.highlight, connected: connected) { router.activeBrew = nil }
                 .onAppear { app.lastRecipeID = recipe.id }
         } else {
-            VStack(spacing: NBSpace.m) {
-                Text("Resep tidak ditemukan").font(.nbH2)
-                Button { router.activeBrew = nil } label: { Label("Tutup", systemImage: "xmark") }.buttonStyle(.nb)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(NB.bg.ignoresSafeArea())
+            notFound
         }
+    }
+
+    @ViewBuilder
+    private func savedRecipe(_ versionID: String) -> some View {
+        if let saved = beanlog.savedRecipe(versionID: versionID),
+           let (recipe, model) = BLSavedRecipe.summaryAndModel(saved.recipe, saved.version) {
+            let doseG = max(1, Int((Double(saved.version.doseMg) / 1000).rounded()))
+            BrewView(model: model, recipe: recipe, steps: model.steps, dose: doseG, ratio: recipe.baseRatio, clicks: 0,
+                     roast: app.roast, beanID: nil, beanName: saved.context.coffeeName ?? "", adjustment: .init(),
+                     tempC: saved.version.waterTempC ?? 0, highlight: nil, connected: saved.context) { router.activeBrew = nil }
+        } else {
+            notFound
+        }
+    }
+
+    private var notFound: some View {
+        VStack(spacing: NBSpace.m) {
+            Text("Resep tidak ditemukan").font(.nbH2)
+            Button { router.activeBrew = nil } label: { Label("Tutup", systemImage: "xmark") }.buttonStyle(.nb)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(NB.bg.ignoresSafeArea())
     }
 }
 
@@ -51,6 +74,7 @@ struct BrewView: View {
     let adjustment: BeanRules.Adjustment
     let tempC: Int
     let highlight: String?
+    var connected: ConnectedBrewContext? = nil
     let onClose: () -> Void
 
     @EnvironmentObject private var gearStore: GearStore
@@ -63,7 +87,7 @@ struct BrewView: View {
 
     init(model: BrewModel, recipe: RecipeSummary, steps: [Step], dose: Int, ratio: Double, clicks: Int, roast: Roast,
          beanID: UUID?, beanName: String, adjustment: BeanRules.Adjustment, tempC: Int, highlight: String?,
-         onClose: @escaping () -> Void) {
+         connected: ConnectedBrewContext? = nil, onClose: @escaping () -> Void) {
         self.model = model
         self.recipe = recipe
         self.dose = dose
@@ -75,6 +99,7 @@ struct BrewView: View {
         self.adjustment = adjustment
         self.tempC = tempC
         self.highlight = highlight
+        self.connected = connected
         self.onClose = onClose
         _session = StateObject(wrappedValue: BrewSession(steps: steps))
     }
@@ -410,7 +435,7 @@ struct BrewView: View {
     private var draft: BrewDraft {
         BrewDraft(recipeID: model.id, recipeName: model.name, dose: Double(dose), roast: roast, ratio: ratio, clicks: clicks,
                   seconds: Int(session.elapsed.rounded()), beanID: beanID, beanName: beanName,
-                  tempC: Double(tempC), changeSummary: highlight)
+                  tempC: Double(tempC), changeSummary: highlight, connected: connected)
     }
 
     private func close() {

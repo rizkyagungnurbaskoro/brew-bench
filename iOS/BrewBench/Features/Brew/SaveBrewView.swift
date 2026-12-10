@@ -17,6 +17,26 @@ struct BrewDraft {
     var tempC: Double? = nil
     /// Perubahan dial-in yang sedang dicoba, kalau ada.
     var changeSummary: String? = nil
+    /// Mode BeanLog: kopi, bag, dan data resep yang dikirim bersama seduhan.
+    var connected: ConnectedBrewContext? = nil
+}
+
+/// Konteks seduhan mode BeanLog, ditetapkan saat timer dibuka.
+struct ConnectedBrewContext: Hashable {
+    /// Kopi dan bag yang dipilih sebelum menyeduh; bisa dipilih (atau diganti) saat menyimpan.
+    var coffeeID: String?
+    var coffeeName: String?
+    var bagID: String?
+    var bagLabel: String?
+    /// `template` atau `saved`.
+    var recipeKind: String
+    var recipeVersionID: String?
+    /// Template run (input dan hasil hitung engine bawaan), atau nil kalau tidak didukung.
+    var templateRun: JSONValue?
+    var engineVersion: Int?
+    var method: String?
+    var waterMg: Int?
+    var notice: String?
 }
 
 /// Catat seduhan dalam hitungan detik: bintang dan chip rasa, lalu langsung saran satu perubahan untuk cangkir berikutnya.
@@ -32,6 +52,7 @@ struct SaveBrewView: View {
     @EnvironmentObject private var engineStore: EngineStore
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var beanlog: BeanLogConnection
     @State private var rating = 0
     @State private var tastes: Set<Taste> = []
     @State private var note = ""
@@ -41,6 +62,14 @@ struct SaveBrewView: View {
     @State private var shotSeconds = 0
     @State private var saved: Brew?
     @State private var explainer: ExplainerTopic?
+    /// Simpan gagal: isian tetap ada, pesan bisa dicoba lagi.
+    @State private var saveError: String?
+    @State private var savedConnected: BLLocalBrew?
+    @State private var coffeeID: String?
+    @State private var bagID: String?
+    @State private var actualDoseG: Double = 0
+    @State private var blGrinderID: String?
+    @State private var blBrewerID: String?
     @Query(filter: #Predicate<GearItem> { $0.deletedAt == nil }, sort: \GearItem.createdAt) private var gear: [GearItem]
 
     /// Jenis "dripper" untuk metode ini: V60, Switch, atau mesin espresso.
@@ -67,6 +96,8 @@ struct SaveBrewView: View {
         .onAppear {
             if yieldG == 0 { yieldG = Int((draft.dose * draft.ratio).rounded()) }
             if shotSeconds == 0 { shotSeconds = draft.seconds }
+            if actualDoseG == 0 { actualDoseG = draft.dose }
+            if coffeeID == nil { coffeeID = draft.connected?.coffeeID; bagID = draft.connected?.bagID }
         }
     }
 
@@ -120,7 +151,12 @@ struct SaveBrewView: View {
             }
         }
 
-        gearSection
+        if let ctx = draft.connected {
+            ConnectedSaveSection(context: ctx, coffeeID: $coffeeID, bagID: $bagID, actualDoseG: $actualDoseG,
+                                 grinderID: $blGrinderID, brewerID: $blBrewerID)
+        } else {
+            gearSection
+        }
 
         VStack(alignment: .leading, spacing: NBSpace.s) {
             NBSectionHeader(title: "Catatan (opsional)", systemName: "square.and.pencil", fill: NB.blue, compact: true)
@@ -133,13 +169,23 @@ struct SaveBrewView: View {
 
     /// Tombol simpan selalu terlihat di bawah supaya catat cukup: bintang, chip, simpan.
     private var actionBar: some View {
-        HStack(spacing: NBSpace.s) {
-            Button { save() } label: {
-                Label("Simpan & lihat saran", systemImage: "checkmark").frame(maxWidth: .infinity)
+        VStack(spacing: NBSpace.xs) {
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle.fill").font(.nbSmall).foregroundStyle(NB.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .nbInset(NB.pink)
+                    .accessibilityIdentifier("save.error")
             }
-            .buttonStyle(NBButtonStyle(fill: NB.lime, radius: NBRadius.md, minHeight: 56))
-            Button { onDone(false) } label: { Label("Lewati", systemImage: "forward.fill") }
-                .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 56))
+            HStack(spacing: NBSpace.s) {
+                Button { save() } label: {
+                    Label(saveError == nil ? "Simpan & lihat saran" : L10n.BeanLog.retrySave, systemImage: "checkmark").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(NBButtonStyle(fill: NB.lime, radius: NBRadius.md, minHeight: 56))
+                .disabled(draft.connected != nil && coffeeID == nil)
+                .accessibilityIdentifier("save.submit")
+                Button { onDone(false) } label: { Label("Lewati", systemImage: "forward.fill") }
+                    .buttonStyle(NBButtonStyle(fill: NB.surface, radius: NBRadius.md, minHeight: 56))
+            }
         }
         .padding(.horizontal, NBSpace.screen)
         .padding(.top, NBSpace.s)
@@ -150,7 +196,14 @@ struct SaveBrewView: View {
 
     @ViewBuilder
     private func nextCup(_ brew: Brew) -> some View {
-        Label("Tersimpan di Jurnal", systemImage: "checkmark.circle.fill").font(.nbStrong).foregroundStyle(NB.ink)
+        if savedConnected != nil {
+            // Tersimpan di HP dulu; status server baru tampil setelah sinkron menjawab.
+            Label("\(L10n.BeanLog.savedLocally) · \(L10n.BeanLog.pendingSync)", systemImage: "checkmark.circle.fill")
+                .font(.nbStrong).foregroundStyle(NB.ink)
+                .accessibilityIdentifier("save.savedLocally")
+        } else {
+            Label("Tersimpan di Jurnal", systemImage: "checkmark.circle.fill").font(.nbStrong).foregroundStyle(NB.ink)
+        }
         if let r = DialInApply.context(for: brew, engine: engineStore.engine, app: app) {
             let (ctx, recipe, model) = r
             let s = DialIn.suggest(ctx)
@@ -224,19 +277,68 @@ struct SaveBrewView: View {
     private func save() {
         let tags = Taste.allCases.filter { tastes.contains($0) }.map(\.title)
         let espresso = method == .espresso
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let brew = Brew(recipeID: draft.recipeID, recipeName: draft.recipeName, dose: draft.dose, roast: draft.roast.rawValue,
                         ratio: draft.ratio, clicks: draft.clicks, seconds: espresso ? shotSeconds : draft.seconds,
-                        beanID: draft.beanID, beanName: draft.beanName, rating: rating, tags: tags,
-                        note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+                        beanID: draft.beanID, beanName: draft.beanName, rating: rating, tags: tags, note: trimmed)
         if let g = gear.first(where: { $0.id == grinderID }) { brew.grinderID = g.id; brew.grinderName = g.displayName }
         if let d = gear.first(where: { $0.id == dripperID }) { brew.dripperID = d.id; brew.dripperName = d.displayName }
         brew.waterTempC = draft.tempC
         brew.changeSummary = draft.changeSummary
         if espresso { brew.actualYieldG = Double(yieldG) }
+
+        if let ctx = draft.connected {
+            saveConnected(ctx, brew: brew, tags: tags, note: trimmed, espresso: espresso)
+            return
+        }
+        // Mode lokal: laporkan tersimpan hanya kalau benar-benar tersimpan di HP.
         context.insert(brew)
-        try? context.save()
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            saveError = L10n.BeanLog.saveFailed
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        saveError = nil
         sync.scheduleSync()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation { saved = brew }
+    }
+
+    /// Mode BeanLog: seduhan dan operasinya tersimpan bersama di ruang kerja, baru setelah itu
+    /// "tersimpan" ditampilkan. Gagal simpan = isian tetap, pesan bisa dicoba lagi.
+    private func saveConnected(_ ctx: ConnectedBrewContext, brew: Brew, tags: [String], note: String, espresso: Bool) {
+        guard let ws = beanlog.workspace, let coffeeID,
+              let coffee = try? ws.context.fetch(FetchDescriptor<BLCoffee>(predicate: #Predicate { $0.id == coffeeID })).first else {
+            saveError = L10n.BeanLog.chooseBag
+            return
+        }
+        let bag = bagID.flatMap { id in try? ws.context.fetch(FetchDescriptor<BLBag>(predicate: #Predicate { $0.id == id })).first }
+        let equipment = (try? ws.context.fetch(FetchDescriptor<BLEquipment>())) ?? []
+        let grinder = equipment.first { $0.id == blGrinderID }
+        let brewer = equipment.first { $0.id == blBrewerID }
+        let d = ConnectedBrewDraft(
+            coffeeID: coffee.id, coffeeName: coffee.name, bagID: bag?.id, bagLabel: bag.map(BeanLogConnection.bagLabel),
+            recipeKind: ctx.recipeKind, templateID: ctx.recipeKind == "template" ? draft.recipeID : nil, recipeName: draft.recipeName,
+            recipeVersionID: ctx.recipeVersionID, engineVersion: ctx.engineVersion, templateRun: ctx.templateRun, method: ctx.method,
+            brewedAt: Date(), doseMg: Int((actualDoseG * 1000).rounded()), ratio: draft.ratio, clicks: draft.clicks,
+            seconds: espresso ? shotSeconds : draft.seconds, waterTempC: draft.tempC.map { Int($0.rounded()) },
+            waterMg: ctx.waterMg, grinderID: grinder?.id, grinderName: grinder?.name, brewerID: brewer?.id, brewerName: brewer?.name,
+            rating5: rating, tags: tags, note: note)
+        do {
+            savedConnected = try ws.writer.recordBrew(d)
+        } catch {
+            saveError = L10n.BeanLog.saveFailed
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        saveError = nil
+        beanlog.didWrite()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        // Saran cangkir berikutnya memakai salinan sementara (tidak disimpan di data lokal).
+        brew.dose = actualDoseG
         withAnimation { saved = brew }
     }
 }

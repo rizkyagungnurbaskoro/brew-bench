@@ -36,7 +36,8 @@ final class SyncService: ObservableObject {
     }
 
     func refreshEngine() async {
-        guard let app, let engineStore else { return }
+        // BeanLog-connected mode never runs a downloaded engine (bundled engine.js only).
+        guard let app, let engineStore, !engineStore.bundledOnly else { return }
         let client = APIClient(baseURL: app.serverURL, token: app.token)
         if let dto: EngineDTO = try? await client.get("engine") {
             engineStore.adopt(script: dto.script)
