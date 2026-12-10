@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 enum BLError: LocalizedError, Equatable {
     case network(String)
@@ -12,6 +13,8 @@ enum BLError: LocalizedError, Equatable {
     case tooLarge
     case unavailable(retryAfter: Int?)
     case http(status: Int, code: String?, detail: String?)
+    /// 422 naming operations of the batch by index (`operations[i]...`).
+    case invalidOperations(indices: [Int], code: String?, detail: String?)
     case decoding
 
     var errorDescription: String? {
@@ -26,10 +29,19 @@ enum BLError: LocalizedError, Equatable {
         case .tooLarge: return L10n.BeanLog.tooLarge
         case .unavailable: return L10n.BeanLog.offline
         case .http(let status, _, let detail): return detail ?? "BeanLog membalas \(status)"
+        case .invalidOperations(_, _, let detail): return detail ?? L10n.BeanLog.unexpected
         }
     }
 
     /// Transient: keep everything queued and try again later.
+    /// The server's `Retry-After`, when it gave one.
+    var retryAfter: Int? {
+        switch self {
+        case .throttled(let s), .unavailable(let s): return s
+        default: return nil
+        }
+    }
+
     var isTransient: Bool {
         switch self {
         case .network, .unavailable, .throttled: return true
@@ -101,6 +113,8 @@ enum BLHTTP {
         case 429: return .throttled(retryAfter: retryAfter(r))
         case 503: return .unavailable(retryAfter: retryAfter(r))
         case 400 where body?.code == "cursor_invalid": return .cursorInvalid
+        case 422 where !(body?.operationIndices ?? []).isEmpty:
+            return .invalidOperations(indices: body?.operationIndices ?? [], code: body?.code, detail: body?.detail)
         default: return .http(status: r.statusCode, code: body?.code, detail: body?.detail)
         }
     }
@@ -199,6 +213,7 @@ actor BLAuthSession {
 
     private func validTokens() async throws -> BLTokens {
         guard endedReason == nil, let t = tokens else { throw BLError.sessionEnded(endedReason ?? "signed_out") }
+        if unsaved { persist(t) }
         if t.accessExpiresAt.timeIntervalSince(now()) < 30 { return try await refresh(rejecting: t.accessToken) }
         return t
     }
@@ -214,22 +229,60 @@ actor BLAuthSession {
         return try await task.value
     }
 
+    /// Rotated tokens the Keychain did not accept yet: retried before every request, so a
+    /// relaunch does not come back with an already-used refresh token.
+    private var unsaved = false
+
+    private func persist(_ t: BLTokens) {
+        do { try credentials.save(t, for: key); unsaved = false } catch { unsaved = true }
+    }
+
+    /// Test seam: delay between quick retries of a refresh whose answer was lost.
+    var refreshRetryDelays: [UInt64] = [1_000_000_000, 3_000_000_000]
+    func setRefreshRetryDelays(_ d: [UInt64]) { refreshRetryDelays = d }
+
     private func performRefresh() async throws -> BLTokens {
         guard endedReason == nil, let old = tokens else { throw BLError.sessionEnded(endedReason ?? "signed_out") }
         refreshCount += 1
+        // Keep running if the app is backgrounded mid-rotation: a lost answer followed by a
+        // late retry (after the server's 30 s grace) would be treated as token reuse.
+        let assertion = await BLBackgroundAssertion.begin()
+        defer { Task { await assertion.end() } }
         let body = try BLJSON.encode(BLRefreshRequest(refreshToken: old.refreshToken))
-        let (data, r) = try await transport.send(BLHTTP.request("POST", server.url("/api/v1/auth/refresh"), body: body, bearer: nil))
-        if r.statusCode == 401 {
-            let code = BLHTTP.errorBody(data)?.code ?? "session_invalid"
-            end(code)
-            throw BLError.sessionEnded(code)
+        var request = BLHTTP.request("POST", server.url("/api/v1/auth/refresh"), body: body, bearer: nil)
+        request.timeoutInterval = 10
+        var delays = refreshRetryDelays
+        while true {
+            let data: Data, r: HTTPURLResponse
+            do {
+                (data, r) = try await transport.send(request)
+            } catch let e as BLError where e.isTransient && !delays.isEmpty {
+                // The server may have rotated already; the same token within its grace
+                // period gets the rotated pair again, so retry quickly with it.
+                try? await Task.sleep(nanoseconds: delays.removeFirst())
+                _ = e
+                continue
+            }
+            // Signed out (or ended) while this request was in flight: never bring tokens back.
+            guard endedReason == nil, tokens?.refreshToken == old.refreshToken else {
+                throw BLError.sessionEnded(endedReason ?? "signed_out")
+            }
+            if r.statusCode == 401 {
+                let code = BLHTTP.errorBody(data)?.code ?? "session_invalid"
+                end(code)
+                throw BLError.sessionEnded(code)
+            }
+            if r.statusCode >= 500 || r.statusCode == 429, !delays.isEmpty {
+                try? await Task.sleep(nanoseconds: delays.removeFirst())
+                continue
+            }
+            guard r.statusCode == 200 else { throw BLHTTP.failure(data, r) }
+            guard let result = try? BLJSON.decoder.decode(BLTokenResult.self, from: data) else { throw BLError.decoding }
+            let fresh = try BLAuthAPI.tokens(from: result, server: server)
+            tokens = fresh
+            persist(fresh)
+            return fresh
         }
-        guard r.statusCode == 200 else { throw BLHTTP.failure(data, r) }
-        guard let result = try? BLJSON.decoder.decode(BLTokenResult.self, from: data) else { throw BLError.decoding }
-        let fresh = try BLAuthAPI.tokens(from: result, server: server)
-        tokens = fresh
-        try? credentials.save(fresh, for: key)
-        return fresh
     }
 
     private func end(_ reason: String) {
@@ -250,5 +303,21 @@ actor BLAuthSession {
         endedReason = "signed_out"
         tokens = nil
         credentials.delete(key)
+    }
+}
+
+
+/// A UIKit background-task assertion around token rotation (no-op where unavailable).
+struct BLBackgroundAssertion: Sendable {
+    let id: UIBackgroundTaskIdentifier
+
+    @MainActor
+    static func begin() -> BLBackgroundAssertion {
+        BLBackgroundAssertion(id: UIApplication.shared.beginBackgroundTask(withName: "beanlog.refresh", expirationHandler: nil))
+    }
+
+    @MainActor
+    func end() {
+        if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
     }
 }

@@ -16,6 +16,10 @@ Hub seduh kopi pribadi: 24 resep V60, Hario Switch, dan espresso yang angkanya i
 
 Engine resep sengaja satu file JavaScript yang dijalankan lewat JavaScriptCore di iOS. Server menyajikannya di `GET /v1/engine`, jadi resep bisa diperbarui tanpa rilis app. Versi baru hanya dipakai kalau lebih tinggi dari versi bawaan dan lolos pemeriksaan di semua resep.
 
+## BeanLog (mode tersambung)
+
+Selain mode lokal dan sinkron Vapor, app bisa tersambung ke BeanLog Core (kontrak sinkron v1): Akun → BeanLog → *Masuk ke BeanLog*. Mode ini tidak pernah aktif sendiri, tidak mengunggah data lokal saat masuk, memakai penyimpanan terpisah per akun/ruang kerja, dan hanya menjalankan `engine.js` bawaan. Detail, cara menjalankan di simulator dengan BeanLog terisolasi, dan batasannya: [`docs/beanlog-integration.md`](docs/beanlog-integration.md).
+
 ## Menjalankan app (Mac)
 
 ```sh
@@ -96,6 +100,8 @@ node engine/test.js && cp engine/golden.json iOS/BrewBenchTests/Resources/golden
 ```
 
 Naikkan `version` di engine kalau mau app yang sudah terpasang mengambil versi baru dari server.
+
+Mode BeanLog mengunci hash `engine.js` yang dipakai registry template BeanLog (`BLTemplates.registryEngineSHA256`). Kalau engine berubah, seduhan tetap terkirim tapi tanpa data template sampai registry BeanLog ikut diperbarui; tes `BeanLogTemplateTests` akan gagal sebagai pengingat.
 
 ## Deploy server
 

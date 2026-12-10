@@ -8,7 +8,8 @@ import SwiftData
 struct ConnectedShelfView: View {
     @EnvironmentObject private var beanlog: BeanLogConnection
     @State private var registering = false
-    @State private var addingBagTo: BLCoffee?
+    /// Coffee id and name only: a re-bootstrap may replace the model object meanwhile.
+    @State private var addingBagTo: AddBagTarget?
     @State private var showArchived = false
     @State private var error: String?
 
@@ -46,7 +47,7 @@ struct ConnectedShelfView: View {
             }
         }
         .sheet(isPresented: $registering) { RegisterCoffeeView(roasters: roasters.filter { $0.archivedAt == nil }) }
-        .sheet(item: $addingBagTo) { c in AddBagView(coffee: c) }
+        .sheet(item: $addingBagTo) { t in AddBagView(coffeeID: t.id, coffeeName: t.name) }
     }
 
     private func coffeeCard(_ c: BLCoffee, selectedBag: String?) -> some View {
@@ -74,7 +75,7 @@ struct ConnectedShelfView: View {
                 Text("\(gone.count) bag \(L10n.BeanLog.unavailable.lowercased())").font(.nbSmall).foregroundStyle(NB.muted)
             }
             if c.archivedAt == nil {
-                Button { addingBagTo = c } label: { Label(L10n.BeanLog.addBag, systemImage: "bag.badge.plus") }
+                Button { addingBagTo = AddBagTarget(id: c.id, name: c.name) } label: { Label(L10n.BeanLog.addBag, systemImage: "bag.badge.plus") }
                     .buttonStyle(NBButtonStyle(fill: NB.surface, minHeight: 44))
                     .accessibilityIdentifier("shelf.addBag")
             }
@@ -99,7 +100,7 @@ struct ConnectedShelfView: View {
                     Text(BLStock.grams(v.confirmedMg)).font(.nbMonoValue).foregroundStyle(NB.ink)
                         .accessibilityIdentifier("bag.stock")
                 }
-                if v.pendingBrews > 0 {
+                if v.pendingBrews > 0 && v.confirmed {
                     Text("−\(BLStock.grams(v.pendingMg)) \(L10n.BeanLog.pendingUse) · \(L10n.BeanLog.estimate) \(BLStock.grams(max(0, v.estimateMg)))")
                         .font(.nbSmall).foregroundStyle(NB.ink)
                         .accessibilityIdentifier("bag.pending")
@@ -207,8 +208,14 @@ struct RegisterCoffeeView: View {
 }
 
 @MainActor
+struct AddBagTarget: Identifiable, Hashable {
+    let id: String
+    let name: String
+}
+
 struct AddBagView: View {
-    let coffee: BLCoffee
+    let coffeeID: String
+    let coffeeName: String
     @EnvironmentObject private var beanlog: BeanLogConnection
     @Environment(\.dismiss) private var dismiss
     @State private var weightG = 250
@@ -220,7 +227,7 @@ struct AddBagView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: NBSpace.section) {
                 HStack {
-                    Text("\(L10n.BeanLog.addBag): \(coffee.name)").font(.nbH2).foregroundStyle(NB.ink)
+                    Text("\(L10n.BeanLog.addBag): \(coffeeName)").font(.nbH2).foregroundStyle(NB.ink)
                     Spacer()
                     Button { dismiss() } label: { Label(L10n.BeanLog.cancel, systemImage: "xmark") }.buttonStyle(.nb)
                 }
@@ -232,7 +239,7 @@ struct AddBagView: View {
                 if let error { Text(error).font(.nbSmall).nbInset(NB.pink) }
                 Button {
                     do {
-                        try beanlog.workspace?.writer.registerBag(coffeeID: coffee.id, .init(weightG: weightG, roastDate: hasRoastDate ? roastDate : nil))
+                        try beanlog.workspace?.writer.registerBag(coffeeID: coffeeID, .init(weightG: weightG, roastDate: hasRoastDate ? roastDate : nil))
                         beanlog.didWrite()
                         dismiss()
                     } catch { self.error = L10n.BeanLog.saveFailed }

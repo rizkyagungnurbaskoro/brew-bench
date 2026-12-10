@@ -10,6 +10,9 @@ enum BLTemplates {
     /// `brewbench-engine` version 1 results.
     static let registryEngineSHA256 = "1e8516f7b7602b4c093b74bee1a26bdc5ee8e3827df01e89292294edc6b73a88"
 
+    /// Hash of the bundled engine, computed once.
+    static let bundledSHA: String? = bundledEngineSHA256()
+
     static func bundledEngineSHA256(bundle: Bundle = .main) -> String? {
         guard let url = bundle.url(forResource: "engine", withExtension: "js"), let data = try? Data(contentsOf: url) else { return nil }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

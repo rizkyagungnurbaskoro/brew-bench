@@ -176,12 +176,17 @@ final class BeanLogLiveTests: XCTestCase {
         clock = clock.addingTimeInterval(3600)
         report = await c.coordinator.sync()
         XCTAssertNotNil(report.error, "answer lost")
-        XCTAssertEqual(reopened.stateValue, .pending)
+        // The pull still runs after a failed push: the feed may already settle the brew
+        // (same public id); the operation itself stays queued and is replayed.
+        XCTAssertTrue([.pending, .synced].contains(reopened.stateValue))
+        let queued = try XCTUnwrap(try c.context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.opID == opID })).first)
+        XCTAssertEqual(queued.stateValue, .pending, "the lost answer is asked for again with the same op id")
         // Next round: resent with the same op id, server replays, exactly one deduction.
         clock = clock.addingTimeInterval(3600)
         report = await c.coordinator.sync()
         XCTAssertNil(report.error)
         XCTAssertEqual(reopened.stateValue, .synced)
+        XCTAssertEqual(queued.stateValue, .applied, "replayed answer for the original op id")
         let stats = try await control("/__proxy/stats")
         XCTAssertGreaterThanOrEqual(stats["dropped"]?.intValue ?? 0, 1)
 

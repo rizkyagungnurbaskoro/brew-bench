@@ -37,6 +37,9 @@ struct ConnectedBrewContext: Hashable {
     var method: String?
     var waterMg: Int?
     var notice: String?
+    /// Saved recipe: its exact dose (the timer shows whole grams) and grind text.
+    var doseMg: Int? = nil
+    var grindText: String? = nil
 }
 
 /// Catat seduhan dalam hitungan detik: bintang dan chip rasa, lalu langsung saran satu perubahan untuk cangkir berikutnya.
@@ -96,7 +99,7 @@ struct SaveBrewView: View {
         .onAppear {
             if yieldG == 0 { yieldG = Int((draft.dose * draft.ratio).rounded()) }
             if shotSeconds == 0 { shotSeconds = draft.seconds }
-            if actualDoseG == 0 { actualDoseG = draft.dose }
+            if actualDoseG == 0 { actualDoseG = draft.connected?.doseMg.map { Double($0) / 1000 } ?? draft.dose }
             if coffeeID == nil { coffeeID = draft.connected?.coffeeID; bagID = draft.connected?.bagID }
         }
     }
@@ -224,11 +227,15 @@ struct SaveBrewView: View {
     }
 
     private var method: BrewMethod {
-        engineStore.engine.recipe(draft.recipeID).map(BrewMethod.init) ?? .v60
+        if let ctx = draft.connected, ctx.recipeKind == "saved" { return ctx.method == "espresso" ? .espresso : .v60 }
+        return engineStore.engine.recipe(draft.recipeID).map(BrewMethod.init) ?? .v60
     }
 
     private var summary: String {
-        var s = "\(draft.recipeName) · \(Int(draft.dose)) g · \(fmtRatio(draft.ratio)) · \(gearStore.gear.grinder.settingText(engineClicks: draft.clicks, espresso: method == .espresso))"
+        let grind = draft.connected?.recipeKind == "saved"
+            ? (draft.connected?.grindText ?? "-")
+            : gearStore.gear.grinder.settingText(engineClicks: draft.clicks, espresso: method == .espresso)
+        var s = "\(draft.recipeName) · \(Int(draft.dose)) g · \(fmtRatio(draft.ratio)) · \(grind)"
         if draft.seconds > 0 { s += " · \(fmtClock(Double(draft.seconds)))" }
         if !draft.beanName.isEmpty { s += " · \(draft.beanName)" }
         return s
@@ -311,11 +318,19 @@ struct SaveBrewView: View {
     /// "tersimpan" ditampilkan. Gagal simpan = isian tetap, pesan bisa dicoba lagi.
     private func saveConnected(_ ctx: ConnectedBrewContext, brew: Brew, tags: [String], note: String, espresso: Bool) {
         guard let ws = beanlog.workspace, let coffeeID,
-              let coffee = try? ws.context.fetch(FetchDescriptor<BLCoffee>(predicate: #Predicate { $0.id == coffeeID })).first else {
-            saveError = L10n.BeanLog.chooseBag
+              let coffee = try? ws.context.fetch(FetchDescriptor<BLCoffee>(predicate: #Predicate { $0.id == coffeeID })).first,
+              coffee.archivedAt == nil else {
+            saveError = L10n.BeanLog.chooseCoffee
             return
         }
+        // Only the bag the user sees chosen, and only if it can still be used.
         let bag = bagID.flatMap { id in try? ws.context.fetch(FetchDescriptor<BLBag>(predicate: #Predicate { $0.id == id })).first }
+            .flatMap { $0.coffeeID == coffee.id && $0.status == "active" ? $0 : nil }
+        let doseMg = Int((actualDoseG * 1000).rounded())
+        // Espresso: the contract's water is the beverage yield.
+        let waterMg = espresso ? (yieldG > 0 ? yieldG * 1000 : nil) : ctx.waterMg
+        // The ratio follows the dose actually used.
+        let ratio = waterMg.map { doseMg > 0 ? Double($0) / Double(doseMg) : draft.ratio } ?? draft.ratio
         let equipment = (try? ws.context.fetch(FetchDescriptor<BLEquipment>())) ?? []
         let grinder = equipment.first { $0.id == blGrinderID }
         let brewer = equipment.first { $0.id == blBrewerID }
@@ -323,9 +338,9 @@ struct SaveBrewView: View {
             coffeeID: coffee.id, coffeeName: coffee.name, bagID: bag?.id, bagLabel: bag.map(BeanLogConnection.bagLabel),
             recipeKind: ctx.recipeKind, templateID: ctx.recipeKind == "template" ? draft.recipeID : nil, recipeName: draft.recipeName,
             recipeVersionID: ctx.recipeVersionID, engineVersion: ctx.engineVersion, templateRun: ctx.templateRun, method: ctx.method,
-            brewedAt: Date(), doseMg: Int((actualDoseG * 1000).rounded()), ratio: draft.ratio, clicks: draft.clicks,
-            seconds: espresso ? shotSeconds : draft.seconds, waterTempC: draft.tempC.map { Int($0.rounded()) },
-            waterMg: ctx.waterMg, grinderID: grinder?.id, grinderName: grinder?.name, brewerID: brewer?.id, brewerName: brewer?.name,
+            brewedAt: Date(), doseMg: doseMg, ratio: ratio, clicks: ctx.recipeKind == "saved" ? 0 : draft.clicks,
+            seconds: espresso ? shotSeconds : draft.seconds, waterTempC: draft.tempC.flatMap { $0 > 0 ? Int($0.rounded()) : nil },
+            waterMg: waterMg, grinderID: grinder?.id, grinderName: grinder?.name, brewerID: brewer?.id, brewerName: brewer?.name,
             rating5: rating, tags: tags, note: note)
         do {
             savedConnected = try ws.writer.recordBrew(d)
@@ -339,6 +354,7 @@ struct SaveBrewView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         // Saran cangkir berikutnya memakai salinan sementara (tidak disimpan di data lokal).
         brew.dose = actualDoseG
+        brew.ratio = ratio
         withAnimation { saved = brew }
     }
 }

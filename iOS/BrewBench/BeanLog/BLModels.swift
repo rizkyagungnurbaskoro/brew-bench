@@ -284,6 +284,9 @@ enum OperationState: String, Codable {
     var selectedCoffeeID: String?
     var selectedBagID: String?
     var rebootstrapCount: Int = 0
+    /// Server clock minus device clock at the last meta call (seconds), for corrections
+    /// such as "use the current time" when the device clock is the problem.
+    var serverClockOffset: Double = 0
 
     init(owner: String, deviceID: String = UUID().uuidString.lowercased()) {
         self.owner = owner

@@ -57,8 +57,12 @@ final class StubSyncAPI: BLSyncAPI {
             sent.append(contentsOf: batch.operations)
             if transportFailures > 0 { transportFailures -= 1; throw BLError.network("lost") }
             // Like BeanLog: the envelope is validated first; unstorable text refuses the batch.
-            if batch.operations.contains(where: { (try? BLJSON.encode($0.payload)).map { String(decoding: $0, as: UTF8.self).contains("\\u0000") } ?? false }) {
-                throw BLError.http(status: 422, code: "validation_error", detail: "Validation failed")
+            let poisoned = batch.operations.indices.filter { i in
+                (try? BLJSON.encode(batch.operations[i].payload)).map { String(decoding: $0, as: UTF8.self).contains("\\u0000") } ?? false
+            }
+            if !poisoned.isEmpty {
+                // As BeanLog does: the whole envelope is refused, naming operations[i].
+                throw BLError.invalidOperations(indices: poisoned, code: "validation_error", detail: "Validation failed")
             }
             let json = #"{"server_rev":2,"results":[\#(batch.operations.map(answer).joined(separator: ","))]}"#
             return try BLJSON.decoder.decode(BLOperationBatchResult.self, from: Data(json.utf8))
@@ -87,6 +91,29 @@ final class StubSyncAPI: BLSyncAPI {
 }
 
 private struct SaveFailure: Error {}
+
+/// A server that refuses every operations request with an unexpected 400.
+@MainActor
+final class FailingPushAPI: BLSyncAPI {
+    var pages: [String?: [Result<BLChangePage, BLError>]] = [:]
+    private(set) var sentCount = 0
+    private let inner = StubSyncAPI()
+    nonisolated func meta() async throws -> BLMeta { try await inner.meta() }
+    nonisolated func changes(cursor: String?, limit: Int) async throws -> BLChangePage {
+        try await MainActor.run {
+            guard var q = pages[cursor], !q.isEmpty else { return try StubSyncAPI.page([], next: cursor ?? "c0", more: false, bootstrap: cursor == nil) }
+            let r = q.removeFirst(); pages[cursor] = q; return try r.get()
+        }
+    }
+    nonisolated func operations(_ batch: BLOperationBatch) async throws -> BLOperationBatchResult {
+        await MainActor.run { sentCount += 1 }
+        throw BLError.http(status: 400, code: "bad_request", detail: "nope")
+    }
+    nonisolated func ack(deviceID: String, cursor: String) async throws {}
+    nonisolated func bagOptions(observationID: String) async throws -> [BLBagOption] { [] }
+    nonisolated func validateImport(_ body: Data) async throws -> JSONValue { .null }
+    nonisolated func commitImport(_ body: Data) async throws -> JSONValue { .null }
+}
 
 // MARK: - Helpers
 
@@ -127,6 +154,14 @@ final class BeanLogAddressTests: XCTestCase {
         XCTAssertNoThrow(try BLServer.parse("http://localhost:8000", allowLoopbackHTTP: true))
         XCTAssertThrowsError(try BLServer.parse("http://192.168.1.10:8000", allowLoopbackHTTP: true))
         XCTAssertThrowsError(try BLServer.parse("http://beanlog.example", allowLoopbackHTTP: true))
+    }
+
+    func testOneSpellingPerServer() throws {
+        let a = try BLServer.parse("https://beanlog.example", allowLoopbackHTTP: false)
+        XCTAssertEqual(try BLServer.parse("https://BeanLog.Example.:443/", allowLoopbackHTTP: false), a)
+        XCTAssertNotEqual(try BLServer.parse("https://beanlog.example:8443", allowLoopbackHTTP: false), a)
+        // Odd characters in a path segment never crash URL building and stay on the origin.
+        XCTAssertTrue(a.owns(a.url("/api/v1/sync/brew-observations/a b%/bag-options")))
     }
 
     func testOriginOwnership() throws {
@@ -269,6 +304,74 @@ final class BeanLogAuthTests: XCTestCase {
         XCTAssertEqual(transport.paths(), ["/api/v1/auth/logout"])
         XCTAssertNil(store.load(key))
     }
+
+    func testLostRefreshAnswerIsRetriedQuicklyWithTheSameToken() async throws {
+        let attempts = Counter()
+        var seen: [String] = []
+        let lock = NSLock()
+        let transport = StubTransport { req in
+            if req.url!.path == "/api/v1/auth/refresh" {
+                let body = String(decoding: req.httpBody ?? Data(), as: UTF8.self)
+                lock.lock(); seen.append(body); lock.unlock()
+                if attempts.next() == 1 { throw BLError.network("lost") }
+                return (200, tokenJSON(access: "blat_1", refresh: "blrt_1"))
+            }
+            return (200, Data("{}".utf8))
+        }
+        let store = BLMemoryCredentialStore()
+        let s = try session(transport, store: store, expiresIn: 5)
+        await s.setRefreshRetryDelays([1_000_000])
+        _ = try await s.send("GET", "/api/v1/sync/meta")
+        XCTAssertEqual(seen.count, 2)
+        XCTAssertTrue(seen.allSatisfy { $0.contains("blrt_0") }, "the same refresh token, inside the server's grace period")
+        XCTAssertEqual(store.load(key)?.refreshToken, "blrt_1")
+    }
+
+    func testSignOutDuringRefreshNeverBringsTokensBack() async throws {
+        let transport = StubTransport { req in
+            if req.url!.path == "/api/v1/auth/refresh" {
+                try await Task.sleep(nanoseconds: 200_000_000)
+                return (200, tokenJSON(access: "blat_1", refresh: "blrt_1"))
+            }
+            return (204, Data())
+        }
+        let store = BLMemoryCredentialStore()
+        let s = try session(transport, store: store, expiresIn: 5)
+        let request = Task { try await s.send("GET", "/api/v1/sync/meta") }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await s.signOut()
+        _ = try? await request.value
+        XCTAssertNil(store.load(key), "rotated tokens arriving after sign-out are discarded")
+        let active = await s.isActive
+        XCTAssertFalse(active)
+    }
+
+    func testRotatedTokensTheKeychainRefusedAreSavedBeforeTheNextRequest() async throws {
+        let transport = StubTransport { req in
+            req.url!.path == "/api/v1/auth/refresh" ? (200, tokenJSON(access: "blat_1", refresh: "blrt_1")) : (200, Data("{}".utf8))
+        }
+        let store = FlakyCredentialStore()
+        let server = try BLServer.parse("https://beanlog.test", allowLoopbackHTTP: false)
+        let t = BLTokens(accessToken: "blat_0", refreshToken: "blrt_0", accessExpiresAt: Date().addingTimeInterval(5),
+                         refreshExpiresAt: Date().addingTimeInterval(86400), sessionID: "s-1", server: server.origin)
+        let s = BLAuthSession(key: key, server: server, tokens: t, transport: transport, credentials: store)
+        store.failNext = 1
+        _ = try await s.send("GET", "/api/v1/sync/meta")
+        XCTAssertNil(store.load(key)?.refreshToken, "first save refused")
+        _ = try await s.send("GET", "/api/v1/sync/meta")
+        XCTAssertEqual(store.load(key)?.refreshToken, "blrt_1", "saved again before the next request")
+    }
+}
+
+final class FlakyCredentialStore: BLCredentialStoring, @unchecked Sendable {
+    var failNext = 0
+    private var items: [WorkspaceKey: BLTokens] = [:]
+    func load(_ key: WorkspaceKey) -> BLTokens? { items[key] }
+    func save(_ tokens: BLTokens, for key: WorkspaceKey) throws {
+        if failNext > 0 { failNext -= 1; throw SaveFailure() }
+        items[key] = tokens
+    }
+    func delete(_ key: WorkspaceKey) { items[key] = nil }
 }
 
 final class Counter: @unchecked Sendable {
@@ -347,6 +450,30 @@ final class BeanLogOutboxTests: XCTestCase {
         let l = try w.recordBrew(draft(coffee: "c", bag: nil, note: "sama"))
         try w.editReview(l, tags: [], note: "sama ")
         XCTAssertEqual(try c.mainContext.fetchCount(FetchDescriptor<BLOperation>()), 1)
+    }
+
+    func testUnconfirmedBagNeverClaimsStock() throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        let coffee = try w.registerCoffee(name: "Baru", roasterID: nil, newRoasterName: nil, tastingNotes: [], bag: .init(weightG: 250, roastDate: nil))
+        let bag = try XCTUnwrap(try c.mainContext.fetch(FetchDescriptor<BLBag>()).first { $0.coffeeID == coffee.id })
+        try w.recordBrew(draft(coffee: coffee.id, bag: bag.id))
+        let v = BLStock.view(for: bag, localBrews: try c.mainContext.fetch(FetchDescriptor<BLLocalBrew>()))
+        XCTAssertFalse(v.confirmed)
+        XCTAssertEqual(v.confirmedMg, 0, "no stock until the server's feed has the bag")
+        XCTAssertFalse(v.mightNotCover)
+    }
+
+    func testUseTheirsKeepsThePhonesTextAndTags() throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        let l = try w.recordBrew(draft(coffee: "c", bag: nil, note: "", tags: []))
+        l.note = "catatan HP"; l.tags = ["manis"]
+        l.reviewConflictJSON = try BLJSON.encode(JSONValue.object(["current": .object(["observed_notes": .array([.string("asam")])])]))
+        try w.resolveReviewConflict(l, keepMine: false)
+        XCTAssertEqual(l.tags, ["asam"])
+        XCTAssertTrue(l.discardedNote?.contains("catatan HP") == true, "the phone's note is kept, never destroyed")
+        XCTAssertTrue(l.discardedNote?.contains("manis") == true)
     }
 
     func testStockViewSeparatesConfirmedAndPending() throws {
@@ -570,6 +697,104 @@ final class BeanLogSyncTests: XCTestCase {
         let op = try XCTUnwrap(try c.mainContext.fetch(FetchDescriptor<BLOperation>()).first { $0.opID == brew.opID })
         XCTAssertEqual(op.stateValue, .blocked)
         XCTAssertEqual(try c.mainContext.fetchCount(FetchDescriptor<BLLocalBrew>()), 1, "the brew itself is kept")
+    }
+
+    func testBlockedBrewIsShownAsNotSent() async throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        let coffee = try w.registerCoffee(name: "Baru", roasterID: nil, newRoasterName: nil, tastingNotes: [], bag: nil)
+        let brew = try w.recordBrew(draft(coffee: coffee.id, bag: nil))
+        let api = StubSyncAPI()
+        api.answer = { op in
+            op.type == "register_coffee"
+                ? StubSyncAPI.result(op, "rejected", extra: #","error":{"code":"validation_error","detail":"bad"}"#)
+                : StubSyncAPI.result(op, "retry", extra: #","error":{"code":"missing_dependency","detail":"coffee"},"retry_after_s":5"#)
+        }
+        var now = Date()
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api, now: { now })
+        await sync.sync()
+        now = now.addingTimeInterval(60)
+        await sync.sync()
+        XCTAssertEqual(brew.stateValue, .rejected, "never 'pending' forever")
+        XCTAssertEqual(brew.outcomeCode, "dependency_failed")
+        // A later brew on the same refused coffee is blocked too, not retried forever.
+        let later = try w.recordBrew(draft(coffee: coffee.id, bag: nil))
+        await sync.sync()
+        XCTAssertEqual(later.stateValue, .rejected)
+    }
+
+    func testMissingDependencyIsReportedAfterBoundedRetriesAndCanBeSentWithoutBag() async throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        let brew = try w.recordBrew(draft(coffee: "c", bag: "deleted-bag", note: "enak"))
+        let api = StubSyncAPI()
+        api.answer = { op in
+            op.payload["bag_id"] == nil
+                ? StubSyncAPI.result(op, "applied")
+                : StubSyncAPI.result(op, "retry", extra: #","error":{"code":"missing_dependency","detail":"bag"},"retry_after_s":1"#)
+        }
+        var now = Date()
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api, now: { now })
+        for _ in 0..<BLSyncCoordinator.maxMissingDependencyAttempts { await sync.sync(); now = now.addingTimeInterval(3600) }
+        XCTAssertEqual(brew.stateValue, .rejected)
+        XCTAssertEqual(brew.outcomeCode, "missing_dependency")
+        try w.resendWithCurrentTime(brew, withoutBag: true)
+        await sync.sync()
+        XCTAssertEqual(brew.stateValue, .synced)
+        XCTAssertNil(api.sent.last?.payload["bag_id"])
+        XCTAssertEqual(api.sent.last?.payload["review"]?["notes"]?.stringValue, "enak")
+    }
+
+    func testResendCarriesTheCurrentReview() async throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        let brew = try w.recordBrew(draft(coffee: "c", bag: nil, note: "lama"))
+        let api = StubSyncAPI()
+        api.answer = { op in StubSyncAPI.result(op, "rejected", extra: #","error":{"code":"validation_error","detail":"future","fields":[{"field":"brewed_at","code":"date_in_future"}]}"#) }
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api)
+        await sync.sync()
+        XCTAssertEqual(brew.outcomeCode, "date_in_future")
+        try w.editReview(brew, tags: ["manis"], note: "baru")
+        await sync.sync()
+        api.answer = { op in StubSyncAPI.result(op, "applied") }
+        try w.resendWithCurrentTime(brew)
+        await sync.sync()
+        XCTAssertEqual(brew.stateValue, .synced)
+        let last = try XCTUnwrap(api.sent.last { $0.type == "complete_brew" })
+        XCTAssertEqual(last.payload["review"]?["notes"]?.stringValue, "baru", "the edit made while refused is not lost")
+    }
+
+    func testReviewAfterAlreadyExistsIsSent() async throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        let brew = try w.recordBrew(draft(coffee: "c", bag: nil))
+        let api = StubSyncAPI()
+        api.answer = { op in StubSyncAPI.result(op, "conflict", extra: #","conflict":{"code":"already_exists"}"#) }
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api)
+        await sync.sync()
+        api.answer = { op in StubSyncAPI.result(op, "applied") }
+        try w.editReview(brew, tags: [], note: "tambah")
+        await sync.sync()
+        XCTAssertTrue(api.sent.contains { $0.type == "review_brew" })
+        XCTAssertEqual(sync.pendingCount(), 0)
+    }
+
+    func testPushFailureStillPullsAndBacksOff() async throws {
+        let (c, key) = try makeWorkspace()
+        let w = BLWriter(key: key, context: c.mainContext)
+        try w.recordBrew(draft(coffee: "c", bag: nil))
+        let api = FailingPushAPI()
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("k1", "Dari desktop")], next: "c1", more: false, bootstrap: true))]
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api)
+        let r = await sync.sync()
+        XCTAssertNotNil(r.error)
+        XCTAssertEqual(try c.mainContext.fetchCount(FetchDescriptor<BLCoffee>()), 1, "desktop changes still arrive")
+        let op = try XCTUnwrap(try c.mainContext.fetch(FetchDescriptor<BLOperation>()).first)
+        XCTAssertEqual(op.stateValue, .pending)
+        XCTAssertNotNil(op.nextAttemptAt, "backed off, not resent at once")
+        XCTAssertTrue(try sync.nextBatch().isEmpty)
+        await sync.sync(force: true)
+        XCTAssertEqual(api.sentCount, 2, "a manual sync ignores the backoff")
     }
 
     func testBatchesAreBounded() async throws {

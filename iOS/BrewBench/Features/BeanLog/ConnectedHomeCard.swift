@@ -21,6 +21,10 @@ struct ConnectedHomeCard: View {
                 if beanlog.pendingCount > 0 {
                     NBTag(text: L10n.BeanLog.pending(beanlog.pendingCount), fill: NB.yellow, systemImage: "clock")
                         .accessibilityIdentifier("home.pending")
+                } else if beanlog.sessionEnded {
+                    NBTag(text: L10n.BeanLog.signIn, fill: NB.pink, systemImage: "person.crop.circle.badge.exclamationmark")
+                } else if beanlog.lastSyncAt == nil {
+                    NBTag(text: L10n.BeanLog.neverSynced, fill: NB.surface, systemImage: "icloud.slash")
                 } else {
                     NBTag(text: L10n.BeanLog.allSynced, fill: NB.surface, systemImage: "checkmark")
                 }
@@ -29,7 +33,9 @@ struct ConnectedHomeCard: View {
                 Text(coffee.name).font(.nbH2).foregroundStyle(NB.ink).accessibilityIdentifier("home.coffee")
                 if let bag = sel.bag {
                     let v = BLStock.view(for: bag, localBrews: local)
-                    Text("\(BeanLogConnection.bagLabel(bag)) · \(L10n.BeanLog.syncedStock.lowercased()) \(BLStock.grams(v.confirmedMg))")
+                    Text(v.confirmed
+                         ? "\(BeanLogConnection.bagLabel(bag)) · \(L10n.BeanLog.syncedStock.lowercased()) \(BLStock.grams(v.confirmedMg))"
+                         : "\(BeanLogConnection.bagLabel(bag)) · \(L10n.BeanLog.pendingRegistration.lowercased())")
                         .font(.nbMonoSmall).foregroundStyle(NB.ink).accessibilityIdentifier("home.stock")
                     if v.pendingBrews > 0 {
                         Text("−\(BLStock.grams(v.pendingMg)) \(L10n.BeanLog.pendingUse)").font(.nbSmall).foregroundStyle(NB.ink)

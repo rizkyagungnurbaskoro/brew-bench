@@ -43,7 +43,7 @@ struct BeanLogAccountCard: View {
         .confirmationDialog(L10n.BeanLog.forgetDevice, isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
                             titleVisibility: .visible, presenting: forgetting) { record in
             Button(L10n.BeanLog.forgetYes, role: .destructive) {
-                do { try beanlog.forget(record.key) } catch { self.error = error.localizedDescription }
+                Task { do { try await beanlog.forget(record.key) } catch { self.error = error.localizedDescription } }
             }
             Button(L10n.BeanLog.cancel, role: .cancel) {}
         } message: { record in
@@ -111,7 +111,7 @@ struct BeanLogAccountCard: View {
                 }
             }
             HStack(spacing: NBSpace.s) {
-                Button { Task { await beanlog.syncNow() } } label: {
+                Button { Task { await beanlog.syncNow(force: true) } } label: {
                     Label(beanlog.isSyncing ? L10n.BeanLog.syncing : L10n.BeanLog.syncNow, systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(NBButtonStyle(fill: NB.surface))
@@ -176,7 +176,7 @@ struct BeanLogSyncStatus: View {
                     .accessibilityIdentifier("beanlog.pendingCount")
             }
             .font(.nbSmall.weight(.semibold)).foregroundStyle(NB.ink)
-            Text(beanlog.lastSyncAt.map { L10n.BeanLog.lastSync($0.formatted(.relative(presentation: .named))) } ?? L10n.BeanLog.neverSynced)
+            Text(beanlog.lastSyncAt.map { L10n.BeanLog.lastSync($0.formatted(.relative(presentation: .named).locale(Locale(identifier: "id_ID")))) } ?? L10n.BeanLog.neverSynced)
                 .font(.nbSmall).foregroundStyle(NB.muted)
             if let s = beanlog.statusText, !beanlog.sessionEnded {
                 Text(s).font(.nbSmall).foregroundStyle(NB.ink).accessibilityIdentifier("beanlog.status")

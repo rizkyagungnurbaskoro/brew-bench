@@ -95,14 +95,17 @@ final class BeanLogConnection: ObservableObject {
     private func open(_ ws: ActiveWorkspace) {
         workspace = ws
         if let session = ws.session {
-            Task { await session.setOnEnded { [weak self] _ in Task { @MainActor in self?.handleSessionEnded() } } }
+            let key = ws.key
+            Task { await session.setOnEnded { [weak self] _ in Task { @MainActor in self?.handleSessionEnded(for: key) } } }
         }
         _ = try? ws.coordinator?.state() ?? BLSyncCoordinator(key: ws.key, context: ws.context, api: NoAPI()).state()
         refreshCounts()
         startMonitoring()
     }
 
-    private func handleSessionEnded() {
+    /// Only the open workspace's session can mark the UI as signed out.
+    private func handleSessionEnded(for key: WorkspaceKey) {
+        guard workspace?.key == key else { return }
         sessionEnded = true
         statusText = L10n.BeanLog.sessionEnded
     }
@@ -116,16 +119,31 @@ final class BeanLogConnection: ObservableObject {
         let tokens = try BLAuthAPI.tokens(from: result, server: server)
         let key = WorkspaceKey(server: server.origin, accountID: result.account.publicID.lowercased(),
                                workspaceID: result.workspace.publicID.lowercased())
-        // Close the current workspace first (its pending operations stay in its own store).
+        let session = BLAuthSession(key: key, server: server, tokens: tokens, transport: transport, credentials: credentials)
+        // Prepare the new workspace completely before closing the current one: a failure
+        // leaves the current workspace open and ends the new server session.
+        let container: ModelContainer
+        do {
+            container = try WorkspaceDirectory.openContainer(for: key, base: storeBase)
+            try credentials.save(tokens, for: key)
+        } catch {
+            await session.signOut()
+            throw error
+        }
+        // Switching accounts: the previous session is ended on the server (its tokens would
+        // never be used again; signing in again always starts a new session). Its store and
+        // pending operations stay on disk, owned by it.
+        if let previous = workspace, previous.key != key {
+            await previous.session?.signOut()
+            credentials.delete(previous.key)
+        }
         stopMonitoring()
         workspace = nil
-        let container = try WorkspaceDirectory.openContainer(for: key, base: storeBase)
-        try credentials.save(tokens, for: key)
+        isSyncing = false
         let record = WorkspaceRecord(key: key, email: result.account.email, displayName: result.account.displayName,
                                      workspaceName: result.workspace.name, lastSignedInAt: Date())
         registry.remember(record)
         registry.active = key
-        let session = BLAuthSession(key: key, server: server, tokens: tokens, transport: transport, credentials: credentials)
         sessionEnded = false
         statusText = nil
         open(ActiveWorkspace(key: key, record: record, container: container, session: session, api: BLAPI(session: session)))
@@ -155,8 +173,12 @@ final class BeanLogConnection: ObservableObject {
 
     /// Explicitly delete a signed-out workspace's local copy (the caller confirmed it,
     /// knowing how many unsent changes it holds). Never the active one.
-    func forget(_ key: WorkspaceKey) throws {
+    func forget(_ key: WorkspaceKey) async throws {
         guard workspace?.key != key else { return }
+        // Still holding a session for it? End it on the server too (best effort).
+        if let tokens = credentials.load(key), let server = try? BLServer.parse(key.server) {
+            await BLAuthSession(key: key, server: server, tokens: tokens, transport: transport, credentials: credentials).signOut()
+        }
         credentials.delete(key)
         try WorkspaceDirectory.delete(key, base: storeBase)
         registry.forget(key)
@@ -173,13 +195,16 @@ final class BeanLogConnection: ObservableObject {
         }
     }
 
-    func syncNow() async {
-        guard let ws = workspace, let coordinator = ws.coordinator, !isSyncing else { refreshCounts(); return }
+    /// `force` (the manual button): send waiting operations now, ignoring their backoff.
+    func syncNow(force: Bool = false) async {
+        guard let ws = workspace, let coordinator = ws.coordinator, !coordinator.isRunning else { refreshCounts(); return }
         guard !sessionEnded else { statusText = L10n.BeanLog.sessionEnded; refreshCounts(); return }
         isSyncing = true
-        let report = await coordinator.sync()
+        let report = await coordinator.sync(force: force)
+        // The user may have switched accounts meanwhile: that report is not about this UI.
+        guard workspace?.key == ws.key else { return }
         isSyncing = false
-        if case .sessionEnded? = report.error { handleSessionEnded() }
+        if case .sessionEnded? = report.error { handleSessionEnded(for: ws.key) }
         else if let e = report.error { statusText = e.isTransient ? L10n.BeanLog.offline : e.errorDescription }
         else { statusText = nil }
         refreshCounts()
@@ -262,7 +287,9 @@ extension BeanLogConnection {
         let coffeeID = st.selectedCoffeeID, bagID = st.selectedBagID
         let coffee = coffeeID.flatMap { id in try? ctx.fetch(FetchDescriptor<BLCoffee>(predicate: #Predicate { $0.id == id })).first }
         let bag = bagID.flatMap { id in try? ctx.fetch(FetchDescriptor<BLBag>(predicate: #Predicate { $0.id == id })).first }
-        return Selection(coffee: coffee, bag: bag?.coffeeID == coffee?.id ? bag : nil)
+        // A finished/cancelled bag or an archived coffee is never preselected or sent.
+        guard let coffee, coffee.archivedAt == nil else { return Selection() }
+        return Selection(coffee: coffee, bag: (bag?.coffeeID == coffee.id && bag?.status == "active") ? bag : nil)
     }
 
     static func bagLabel(_ bag: BLBag) -> String {
@@ -279,7 +306,7 @@ extension BeanLogConnection {
         guard let ws = workspace, let st = try? ws.context.fetch(FetchDescriptor<BLSyncState>()).first else { return nil }
         let sel = selection()
         let compat = BLTemplates.compatibility(templateID: recipe.id, registryIDs: st.registryTemplateIDs,
-                                               engineSHA: BLTemplates.bundledEngineSHA256())
+                                               engineSHA: BLTemplates.bundledSHA)
         let run = compat == .supported
             ? BLTemplates.run(model: model, engineVersion: engine.version, doseG: app.dose(for: recipe), roast: app.roast,
                               strength: app.strength, ratioOverride: app.ratioOverride(for: recipe))
@@ -308,7 +335,8 @@ extension BeanLogConnection {
         let context = ConnectedBrewContext(coffeeID: sel.coffee?.id, coffeeName: sel.coffee?.name, bagID: sel.bag?.id,
                                            bagLabel: sel.bag.map(Self.bagLabel), recipeKind: "saved", recipeVersionID: version.id,
                                            templateRun: nil, engineVersion: nil, method: recipe.method,
-                                           waterMg: recipe.method == "espresso" ? nil : version.waterMg, notice: nil)
+                                           waterMg: recipe.method == "espresso" ? nil : version.waterMg, notice: nil,
+                                           doseMg: version.doseMg, grindText: version.grindSetting)
         return SavedRecipeBrew(recipe: recipe, version: version, context: context)
     }
 }

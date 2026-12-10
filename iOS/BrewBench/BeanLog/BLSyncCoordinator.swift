@@ -57,21 +57,36 @@ final class BLSyncCoordinator {
 
     /// One full round: meta check, push, pull, acknowledge. Never throws: the report says
     /// what happened, and transient failures leave everything queued.
+    /// Retries of an operation the server answers `missing_dependency` (a coffee, bag or
+    /// equipment that does not exist there) before it is reported instead of retried.
+    static let maxMissingDependencyAttempts = 8
+
+    /// `force`: a manual sync sends waiting operations now instead of after their backoff.
     @discardableResult
-    func sync() async -> Report {
+    func sync(force: Bool = false) async -> Report {
         var report = Report()
         guard !isRunning else { return report }
         isRunning = true
         defer { isRunning = false }
         do {
             let st = try state()
+            if force { try clearBackoff() }
             let meta = try await api.meta()
             guard meta.workspaceID.lowercased() == key.workspaceID.lowercased() else { throw BLError.foreignOrigin }
             st.registryTemplateIDs = meta.templates.map(\.templateID)
             st.registryMethods = meta.templates.map(\.method)
             st.registryEngineVersion = meta.recipeEngineVersion
+            st.serverClockOffset = meta.serverTime.timeIntervalSince(now())
             try context.save()
-            report.pushed = try await push()
+            // A push that cannot finish (a refused request, a server error) never stops the
+            // desktop's changes from arriving; its error is reported after the pull.
+            var pushError: Error?
+            do { report.pushed = try await push() } catch let e as BLError {
+                switch e {
+                case .sessionEnded, .foreignOrigin, .contractUnsupported: throw e
+                default: pushError = e
+                }
+            }
             let pulled = try await pull()
             report.applied = pulled.applied
             report.pages = pulled.pages
@@ -80,6 +95,7 @@ final class BLSyncCoordinator {
             st.lastError = nil
             try context.save()
             if let cursor = st.cursor { try? await api.ack(deviceID: st.deviceID, cursor: cursor) }
+            if let pushError { throw pushError }
         } catch let e as BLError {
             report.error = e
             recordError(e.errorDescription)
@@ -295,30 +311,43 @@ final class BLSyncCoordinator {
             let result: BLOperationBatchResult
             do {
                 result = try await api.operations(envelope)
-            } catch BLError.http(status: 422, let code, let detail) {
-                // The server validates the whole envelope before applying anything, so one
-                // unstorable payload refuses the batch. Nothing was applied: resend one by one
-                // (same op ids), and refuse permanently only an operation refused on its own.
-                if batch.count > 1 {
-                    soloNext = Set(batch.map(\.opID))
-                    continue
+            } catch BLError.invalidOperations(let indices, let code, let detail) {
+                // The server validates the whole envelope before applying anything: nothing
+                // was applied. Refuse exactly the operations it named; the others are sent
+                // again (same op ids) in the next round.
+                for i in indices where batch.indices.contains(i) {
+                    refuseLocally(batch[i], code: code ?? "validation_error", detail: detail)
+                    answered += 1
                 }
-                let op = batch[0]
-                op.state = OperationState.rejected.rawValue
-                op.lastErrorCode = code ?? "validation_error"
-                op.lastErrorDetail = detail
-                op.finishedAt = now()
-                let r = BLOperationResult.refused(op, code: code ?? "validation_error", detail: detail)
-                try applyOutcome(r, for: op)
+                try context.save()
+                continue
+            } catch BLError.tooLarge where batch.count > 1 {
+                // Over the request limit together: send them one at a time.
+                soloNext.formUnion(batch.map(\.opID))
+                continue
+            } catch BLError.tooLarge {
+                refuseLocally(batch[0], code: "too_large", detail: L10n.BeanLog.tooLarge)
                 try context.save()
                 answered += 1
                 continue
-            } catch let e as BLError where e.isTransient {
-                // Lost connection, busy server: nothing is known about the outcome, so every
-                // operation stays pending with its op id and is resent later (replay-safe).
-                for op in batch { schedule(op, retryAfter: nil, code: "transport", detail: e.errorDescription) }
-                try context.save()
-                throw e
+            } catch let e as BLError {
+                switch e {
+                case .sessionEnded, .foreignOrigin:
+                    throw e
+                case .http(status: 422, _, _) where batch.count > 1:
+                    // Refused as a request without naming an operation: find out which one
+                    // by sending them alone; an unnamed refusal of one op is not a verdict on it.
+                    soloNext.formUnion(batch.map(\.opID))
+                    continue
+                default:
+                    // Lost connection, busy server, an unexpected answer: nothing is known
+                    // about the outcome, so every operation stays pending with its op id and
+                    // is resent after a bounded backoff (replay-safe).
+                    for op in batch { schedule(op, retryAfter: e.retryAfter, code: e.isTransient ? "transport" : "server_error",
+                                               detail: e.errorDescription) }
+                    try context.save()
+                    throw e
+                }
             }
             let byID = Dictionary(result.results.map { ($0.opID.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
             for op in batch {
@@ -344,6 +373,8 @@ final class BLSyncCoordinator {
         let pending = try context.fetch(d)
         let all = try context.fetch(FetchDescriptor<BLOperation>())
         let stateOf = Dictionary(all.map { ($0.opID, $0.stateValue) }, uniquingKeysWith: { a, _ in a })
+        // `already_exists` means the entity is there (ours): dependants may go ahead.
+        let exists = Set(all.filter { $0.stateValue == .conflict && $0.lastErrorCode == "already_exists" }.map(\.opID))
         var batch: [BLOperation] = []
         var inBatch = Set<String>()
         let t = now()
@@ -355,12 +386,17 @@ final class BLSyncCoordinator {
                 case .applied?, .recordedWithConflict?, nil: continue // nil: acknowledged and pruned
                 case .pending? where inBatch.contains(dep): continue
                 case .pending?: ready = false
+                case .conflict? where exists.contains(dep): continue
                 case .rejected?, .conflict?, .blocked?:
                     op.state = OperationState.blocked.rawValue
                     op.lastErrorCode = "dependency_failed"
+                    op.lastErrorDetail = L10n.BeanLog.dependencyFailed
                     op.finishedAt = t
+                    // The record it belongs to must show that too (never "pending" forever).
+                    try applyOutcome(.refused(op, code: "dependency_failed", detail: L10n.BeanLog.dependencyFailed), for: op)
                     ready = false
                 }
+                if !ready { break }
             }
             guard ready, op.stateValue == .pending else { continue }
             if let at = op.nextAttemptAt, at > t { continue }
@@ -383,6 +419,21 @@ final class BLSyncCoordinator {
         return max(exp, Double(retryAfter ?? 0))
     }
 
+    /// A permanent local refusal (the server named it invalid, or it can never be sent).
+    private func refuseLocally(_ op: BLOperation, code: String, detail: String?) {
+        op.state = OperationState.rejected.rawValue
+        op.lastErrorCode = code
+        op.lastErrorDetail = detail
+        op.finishedAt = now()
+        try? applyOutcome(.refused(op, code: code, detail: detail), for: op)
+    }
+
+    private func clearBackoff() throws {
+        let p = OperationState.pending.rawValue
+        for op in try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.state == p })) { op.nextAttemptAt = nil }
+        soloNext.removeAll()
+    }
+
     private func schedule(_ op: BLOperation, retryAfter: Int?, code: String, detail: String?) {
         op.attempts += 1
         op.nextAttemptAt = now().addingTimeInterval(Self.backoff(attempts: op.attempts, retryAfter: retryAfter))
@@ -395,6 +446,11 @@ final class BLSyncCoordinator {
         switch r.outcome {
         case .retry:
             schedule(op, retryAfter: r.retryAfterS, code: r.error?.code ?? "retry", detail: r.error?.detail)
+            if r.error?.code == "missing_dependency", op.attempts >= Self.maxMissingDependencyAttempts {
+                // Something it refers to does not exist on the server (deleted on the desktop,
+                // or never registered): report it instead of retrying forever.
+                refuseLocally(op, code: "missing_dependency", detail: r.error?.detail)
+            }
             return
         case .applied: op.state = OperationState.applied.rawValue
         case .recordedWithConflict: op.state = OperationState.recordedWithConflict.rawValue
@@ -454,7 +510,8 @@ final class BLSyncCoordinator {
         case "register_coffee":
             if r.outcome == .applied, let c = try first(BLCoffee.self, #Predicate { $0.id == entity }) { c.isPendingLocal = false }
         case "register_bag":
-            if r.outcome == .applied, let b = try first(BLBag.self, #Predicate { $0.id == entity }) { b.isPendingLocal = false }
+            // Stays "waiting for the server" until the feed brings the bag with its balance.
+            break
         default:
             break
         }

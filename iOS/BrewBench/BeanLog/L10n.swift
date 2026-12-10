@@ -67,6 +67,11 @@ enum L10n {
         static let pendingRegistration = "Menunggu konfirmasi server"
         static let noBag = "Tanpa bag (stok tidak dicatat)"
         static let chooseBag = "Pilih bag di tab Beans"
+        static let dependencyFailed = "Kopi atau bag yang didaftarkan bersama seduhan ini ditolak server, jadi seduhan ini belum terkirim. Tetap tersimpan di HP."
+        static let missingDependency = "Kopi, bag, atau alat untuk seduhan ini tidak ada di BeanLog (mungkin dihapus di desktop). Kirim tanpa bag, atau cek di desktop."
+        static let sendWithoutBag = "Kirim tanpa bag (stok tidak dipotong)"
+        static let chooseCoffee = "Pilih kopi BeanLog dulu untuk menyimpan seduhan ini."
+        static let noCoffeeYet = "Belum ada kopi di BeanLog. Daftarkan kopi di tab Beans; seduhan ini bisa dicatat setelahnya."
         static let savedRecipes = "Resep BeanLog"
         static let brewSaved = "Seduh resep ini"
 

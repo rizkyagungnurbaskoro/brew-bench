@@ -37,6 +37,11 @@ struct ConnectedSaveSection: View {
                 pickerLabel(coffees.first { $0.id == coffeeID }?.name ?? "Pilih kopi", icon: "leaf.fill")
             }
             .accessibilityIdentifier("save.coffee")
+            if coffeeID == nil {
+                Text(coffees.isEmpty ? L10n.BeanLog.noCoffeeYet : L10n.BeanLog.chooseCoffee)
+                    .font(.nbSmall).foregroundStyle(NB.ink).nbInset(NB.yellow)
+                    .accessibilityIdentifier("save.coffeeHint")
+            }
             if coffeeID != nil {
                 Menu {
                     ForEach(bags) { b in
@@ -49,7 +54,7 @@ struct ConnectedSaveSection: View {
                 .accessibilityIdentifier("save.bag")
                 if let bag = bags.first(where: { $0.id == bagID }) {
                     let v = BLStock.view(for: bag, localBrews: localBrews)
-                    if Double(v.estimateMg) < actualDoseG * 1000 {
+                    if v.confirmed && Double(v.estimateMg) < actualDoseG * 1000 {
                         Label(L10n.BeanLog.notEnough, systemImage: "exclamationmark.triangle.fill").font(.nbSmall).foregroundStyle(NB.ink)
                     }
                 }
@@ -73,7 +78,9 @@ struct ConnectedSaveSection: View {
 
     private func bagTitle(_ b: BLBag) -> String {
         let v = BLStock.view(for: b, localBrews: localBrews)
-        return "\(BeanLogConnection.bagLabel(b)) · sisa \(BLStock.grams(v.confirmedMg))" + (b.isPendingLocal ? " · baru" : "")
+        return v.confirmed
+            ? "\(BeanLogConnection.bagLabel(b)) · sisa \(BLStock.grams(v.confirmedMg))"
+            : "\(BeanLogConnection.bagLabel(b)) · \(L10n.BeanLog.pendingRegistration.lowercased())"
     }
 
     private func pickerLabel(_ text: String, icon: String) -> some View {

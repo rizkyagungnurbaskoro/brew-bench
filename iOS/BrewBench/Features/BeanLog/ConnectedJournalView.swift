@@ -238,6 +238,18 @@ struct ConnectedBrewDetail: View {
                 } label: { Label(L10n.BeanLog.fixTime, systemImage: "clock.arrow.circlepath") }
                     .buttonStyle(NBButtonStyle(fill: NB.surface, minHeight: 44))
                     .accessibilityIdentifier("detail.fixTime")
+            } else if l.outcomeCode == "missing_dependency" {
+                Text(L10n.BeanLog.missingDependency).font(.nbSmall)
+                if l.bagID != nil {
+                    Button {
+                        do { try beanlog.workspace?.writer.resendWithCurrentTime(l, withoutBag: true); beanlog.didWrite() }
+                        catch { self.error = L10n.BeanLog.saveFailed }
+                    } label: { Label(L10n.BeanLog.sendWithoutBag, systemImage: "arrow.uturn.forward") }
+                        .buttonStyle(NBButtonStyle(fill: NB.surface, minHeight: 44))
+                        .accessibilityIdentifier("detail.sendWithoutBag")
+                }
+            } else if l.outcomeCode == "dependency_failed" {
+                Text(L10n.BeanLog.dependencyFailed).font(.nbSmall)
             } else {
                 Text("Seduhan tetap tersimpan di HP ini. \(l.outcomeDetail ?? l.outcomeCode ?? "")").font(.nbSmall)
             }

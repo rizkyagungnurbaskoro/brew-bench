@@ -66,6 +66,18 @@ struct BLTokenResult: Decodable {
 struct BLErrorBody: Decodable {
     let code: String?
     let detail: String?
+    var errors: [Field]? = nil
+
+    struct Field: Decodable { let field: String? }
+
+    /// Indices of batch operations a validation error names (`operations[3].payload...`).
+    var operationIndices: [Int] {
+        let found = (errors ?? []).compactMap { f -> Int? in
+            guard let field = f.field, field.hasPrefix("operations[") else { return nil }
+            return Int(field.dropFirst("operations[".count).prefix { $0.isNumber })
+        }
+        return Array(Set(found)).sorted()
+    }
 }
 
 // MARK: - Meta

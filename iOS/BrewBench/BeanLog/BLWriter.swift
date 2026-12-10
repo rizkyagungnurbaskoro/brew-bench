@@ -79,13 +79,16 @@ struct BLWriter {
         }
     }
 
-    /// The pending registration operation that creates `entityID`, if it is not confirmed yet.
+    /// The registration operation that creates `entityID`, unless the server confirmed it.
+    /// A refused registration is returned too: whatever depends on it is then blocked and
+    /// explained instead of being retried against an entity that will never exist.
     private func pendingRegistration(of entityID: String) throws -> String? {
-        let p = OperationState.pending.rawValue
-        let ops = try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.state == p }))
-        for op in ops where op.type == "register_coffee" || op.type == "register_bag" {
+        let done = [OperationState.applied.rawValue, OperationState.recordedWithConflict.rawValue]
+        let ops = try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { !done.contains($0.state) }))
+        for op in ops.sorted(by: { $0.seq > $1.seq }) where op.type == "register_coffee" || op.type == "register_bag" {
             if op.entityID == entityID { return op.opID }
             if op.type == "register_coffee", op.payload?["bag"]?["id"]?.stringValue == entityID { return op.opID }
+            if op.type == "register_coffee", op.payload?["roaster"]?["create"]?["id"]?.stringValue == entityID { return op.opID }
         }
         return nil
     }
@@ -204,7 +207,13 @@ struct BLWriter {
         if keepMine {
             try editReview(local, tags: local.tags, note: local.note)
         } else {
-            if let theirs = current?["notes"], theirs.stringValue != local.note, !local.note.isEmpty { local.discardedNote = local.note }
+            // The phone's text is always kept when it differs from what is adopted.
+            let adopted = local.serverNote ?? ""
+            if !local.note.isEmpty, local.note != adopted { local.discardedNote = local.note }
+            if !local.tags.isEmpty, local.tags != local.serverTags {
+                let lost = local.tags.filter { !local.serverTags.contains($0) }.joined(separator: ", ")
+                if !lost.isEmpty { local.discardedNote = [local.discardedNote, "Tag: " + lost].compactMap { $0 }.joined(separator: "\n") }
+            }
             local.note = local.serverNote ?? ""
             local.tags = local.serverTags
             try commit()
@@ -213,13 +222,31 @@ struct BLWriter {
 
     /// A brew refused as dated in the future: keep it, correct the time and send it again as
     /// a new operation (the refused one stays in the outbox history; the brew id is kept).
-    func resendWithCurrentTime(_ local: BLLocalBrew, now: Date = Date()) throws {
+    /// With `withoutBag` (the bag no longer exists on the server) the brew is sent without
+    /// stock tracking; the user chose that explicitly. The time is corrected with the server's
+    /// clock offset, so a wrong device clock does not refuse it again.
+    func resendWithCurrentTime(_ local: BLLocalBrew, now: Date? = nil, withoutBag: Bool = false) throws {
         guard local.stateValue == .rejected, let oldID = Optional(local.opID),
               let old = try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.opID == oldID })).first,
               case .object(var payload)? = old.payload else { return }
-        payload["brewed_at"] = .string(BLJSON.formatDate(now))
+        let offset = (try? context.fetch(FetchDescriptor<BLSyncState>()).first?.serverClockOffset) ?? 0
+        let at = now ?? Date().addingTimeInterval(offset)
+        let brewedAt = old.lastErrorCode == "date_in_future" ? at : local.brewedAt
+        payload["brewed_at"] = .string(BLJSON.formatDate(brewedAt))
+        // Review edits queued behind the refused operation were never sent: the resend
+        // carries the current text, and those edits are retired.
+        var review: [String: JSONValue] = [:]
+        if !local.tags.isEmpty { review["observed_notes"] = .array(local.tags.map(JSONValue.string)) }
+        if !local.note.isEmpty { review["notes"] = .string(local.note) }
+        if review.isEmpty { payload.removeValue(forKey: "review") } else { payload["review"] = .object(review) }
+        if withoutBag { payload.removeValue(forKey: "bag_id"); local.bagID = nil }
+        let blocked = OperationState.blocked.rawValue
+        for dependant in try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.state == blocked }))
+        where dependant.type == "review_brew" && dependant.entityID == local.id {
+            dependant.lastErrorCode = "superseded"
+        }
         let op = try enqueue("complete_brew", .object(payload), entityID: local.id, dependsOn: old.dependsOn)
-        local.brewedAt = now
+        local.brewedAt = brewedAt
         local.opID = op.opID
         local.state = LocalBrewState.pending.rawValue
         local.outcomeCode = nil
@@ -290,7 +317,7 @@ struct BLWriter {
 
     private func pendingBag(id: String, coffeeID: String, _ bag: NewBag) -> BLBag {
         // Not stock: the server has not confirmed this bag; the shelf labels it as pending.
-        let b = BLBag(id: id, rev: 0, coffeeID: coffeeID, status: "active", purchasedWeightMg: bag.weightG * 1000, remainingMg: bag.weightG * 1000)
+        let b = BLBag(id: id, rev: 0, coffeeID: coffeeID, status: "active", purchasedWeightMg: bag.weightG * 1000, remainingMg: 0)
         b.roastDate = DateOnly.string(bag.roastDate)
         b.isPendingLocal = true
         return b
@@ -309,17 +336,20 @@ struct BLWriter {
 /// Stock as the shelf shows it: the server-confirmed balance and the local, unconfirmed use.
 enum BLStock {
     struct View: Equatable {
+        /// False for a bag registered here and not yet in the server's feed: no stock claim.
+        var confirmed: Bool
         var confirmedMg: Int
         var pendingMg: Int
         var pendingBrews: Int
         var estimateMg: Int { confirmedMg - pendingMg }
-        var mightNotCover: Bool { estimateMg < 0 }
+        var mightNotCover: Bool { confirmed && estimateMg < 0 }
     }
 
     @MainActor
     static func view(for bag: BLBag, localBrews: [BLLocalBrew]) -> View {
         let pending = localBrews.filter { $0.bagID == bag.id && $0.stateValue == .pending }
-        return View(confirmedMg: bag.remainingMg, pendingMg: pending.reduce(0) { $0 + $1.doseMg }, pendingBrews: pending.count)
+        return View(confirmed: !bag.isPendingLocal, confirmedMg: bag.isPendingLocal ? 0 : bag.remainingMg,
+                    pendingMg: pending.reduce(0) { $0 + $1.doseMg }, pendingBrews: pending.count)
     }
 
     static func grams(_ mg: Int) -> String {

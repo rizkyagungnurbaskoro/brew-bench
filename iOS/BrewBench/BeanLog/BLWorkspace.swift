@@ -24,7 +24,7 @@ struct BLServer: Hashable, Codable {
     static func parse(_ raw: String, allowLoopbackHTTP: Bool = BLServer.developmentTransport) throws -> BLServer {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var comps = URLComponents(string: text), let scheme = comps.scheme?.lowercased(),
-              let host = comps.host?.lowercased(), !host.isEmpty, comps.user == nil, comps.password == nil,
+              var host = comps.host?.lowercased(), !host.isEmpty, comps.user == nil, comps.password == nil,
               comps.query == nil, comps.fragment == nil else { throw AddressError.invalid }
         let path = comps.path
         guard path.isEmpty || path == "/" else { throw AddressError.hasPath }
@@ -34,6 +34,10 @@ struct BLServer: Hashable, Codable {
             guard allowLoopbackHTTP, isLoopback(host) else { throw AddressError.insecure }
         default: throw AddressError.invalid
         }
+        // One spelling per server: no trailing dot, no default port (one store per account).
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { throw AddressError.invalid }
+        if (scheme == "https" && comps.port == 443) || (scheme == "http" && comps.port == 80) { comps.port = nil }
         comps.scheme = scheme
         comps.host = host
         comps.path = ""
@@ -53,10 +57,12 @@ struct BLServer: Hashable, Codable {
 
     var url: URL { URL(string: origin)! }
 
+    /// `path` is percent-encoded as needed; the result is always on this origin.
     func url(_ path: String, query: [URLQueryItem] = []) -> URL {
-        var c = URLComponents(string: origin + path)!
+        var c = URLComponents(string: origin) ?? URLComponents()
+        c.path = path.hasPrefix("/") ? path : "/" + path
         if !query.isEmpty { c.queryItems = query }
-        return c.url!
+        return c.url ?? url
     }
 
     /// True when `url` points at exactly this origin (scheme, host and port).
