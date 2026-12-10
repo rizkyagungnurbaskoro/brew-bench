@@ -1,0 +1,486 @@
+{
+ "version": 1,
+ "updatedAt": 1794960000000,
+ "gear": [
+  {
+   "id": "grinder.mhw3bomber.blade-r3",
+   "kind": "grinder",
+   "brand": "MHW-3BOMBER",
+   "model": "Blade R3",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://mhw3bomber.com/blogs/blog/blade-r3-manual-coffee-grinder-take-full-control-of-your-grinding",
+   "notes": "16 µm per klik dari blog MHW-3BOMBER. 60 klik per putaran dari ulasan Coffee Chronicler (coffeechronicler.com/mhw-3bomber-r3-blade-review). Rentang V60 90–130 dan espresso 20–40 klik adalah panduan engine Brew Bench, bukan angka pabrikan. Varian R3 Pro belum diverifikasi.",
+   "grinder": {
+    "adjustment": "clicks",
+    "stepsPerRotation": 60,
+    "micronsPerStep": 16,
+    "rangeFilter": {
+     "min": 90,
+     "max": 130
+    },
+    "rangeEspresso": {
+     "min": 20,
+     "max": 40
+    },
+    "canEspresso": true
+   }
+  },
+  {
+   "id": "grinder.1zpresso.k-ultra",
+   "kind": "grinder",
+   "brand": "1Zpresso",
+   "model": "K-Ultra",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://1zpresso.coffee/k-ultra/",
+   "notes": "Pabrikan: 10 angka / 100 klik per putaran, 20 µm per klik. Rentang per metode tidak dipublikasikan di halaman produk.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "clicks",
+    "stepsPerRotation": 100,
+    "micronsPerStep": 20
+   }
+  },
+  {
+   "id": "grinder.1zpresso.jx-pro",
+   "kind": "grinder",
+   "brand": "1Zpresso",
+   "model": "JX-Pro",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://1zpresso.coffee/j",
+   "notes": "Pabrikan: 10 angka / 40 klik per putaran, 12,5 µm per klik.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "clicks",
+    "stepsPerRotation": 40,
+    "micronsPerStep": 12.5
+   }
+  },
+  {
+   "id": "grinder.comandante.c40-mk4",
+   "kind": "grinder",
+   "brand": "Comandante",
+   "model": "C40 MK4",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://idrinkcoffee.com/products/comandante-c40-hand-grinder-mk4-classic-black",
+   "notes": "12 klik per putaran menurut toko dan ulasan; mikron per klik tidak konsisten antar sumber (25–30 µm), jadi dibiarkan kosong.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "clicks",
+    "stepsPerRotation": 12
+   }
+  },
+  {
+   "id": "grinder.timemore.c3-esp-pro",
+   "kind": "grinder",
+   "brand": "Timemore",
+   "model": "Chestnut C3 ESP Pro",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.slowpoursupply.co/pages/timemore-chestnut-c-series-model-comparison",
+   "notes": "30 klik per putaran dan sekitar 23 µm per klik menurut tabel toko; belum dicek di situs Timemore.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "clicks",
+    "stepsPerRotation": 30,
+    "micronsPerStep": 23.3,
+    "canEspresso": true
+   }
+  },
+  {
+   "id": "grinder.timemore.c3s",
+   "kind": "grinder",
+   "brand": "Timemore",
+   "model": "Chestnut C3S",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.brewcoffeehome.com/?p=14952",
+   "notes": "12 klik per putaran dan sekitar 83 µm per klik menurut ulasan; belum dicek di situs Timemore.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "clicks",
+    "stepsPerRotation": 12,
+    "micronsPerStep": 83
+   }
+  },
+  {
+   "id": "grinder.baratza.encore-esp",
+   "kind": "grinder",
+   "brand": "Baratza",
+   "model": "Encore ESP",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://cdn.shopify.com/s/files/1/0089/3357/2687/files/Baratza_-_Point_of_Sale_v1.1-_Encore_ESP-EN.pdf",
+   "notes": "Lembar produk Baratza: setelan 1–20 langkah mikro untuk espresso, 21–40 untuk filter. Mikron per langkah tidak dipublikasikan resmi.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "numbered",
+    "totalSteps": 40,
+    "rangeFilter": {
+     "min": 21,
+     "max": 40
+    },
+    "rangeEspresso": {
+     "min": 1,
+     "max": 20
+    },
+    "canEspresso": true
+   }
+  },
+  {
+   "id": "grinder.fellow.ode-gen2",
+   "kind": "grinder",
+   "brand": "Fellow",
+   "model": "Ode Brew Grinder Gen 2",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.wholelattelove.com/products/fellow-ode-brew-grinder-gen-2",
+   "notes": "Dial 11 angka dengan 31 langkah total menurut toko. Dipasarkan sebagai grinder seduh (brew), bukan espresso. Burr 64 mm flat.",
+   "grinder": {
+    "burrType": "flat",
+    "adjustment": "numbered",
+    "totalSteps": 31,
+    "canEspresso": false
+   }
+  },
+  {
+   "id": "grinder.niche.zero",
+   "kind": "grinder",
+   "brand": "Niche",
+   "model": "Zero",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://nichecoffee.co.uk/features",
+   "notes": "Pabrikan: burr conical 63 mm, setelan stepless (tanpa klik). Angka di dial bukan langkah.",
+   "grinder": {
+    "burrType": "conical",
+    "adjustment": "stepless"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-01-plastic",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 01 Plastik",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/products/v60-plastic-dripper-set",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "01",
+    "material": "plastic",
+    "cups": "1–2 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-02-plastic",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 02 Plastik",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/products/v60-plastic-dripper-set",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "02",
+    "material": "plastic",
+    "cups": "1–4 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-03-plastic",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 03 Plastik",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/products/v60-plastic-dripper-set",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "03",
+    "material": "plastic",
+    "cups": "1–6 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-01-ceramic",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 01 Keramik",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/pages/the-v60-dripper",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "01",
+    "material": "ceramic",
+    "cups": "1–2 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-02-ceramic",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 02 Keramik",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/pages/the-v60-dripper",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "02",
+    "material": "ceramic",
+    "cups": "1–4 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-03-ceramic",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 03 Keramik",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/pages/the-v60-dripper",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "03",
+    "material": "ceramic",
+    "cups": "1–6 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-01-glass",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 01 Kaca",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/products/hario-v60-dripper-glass",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "01",
+    "material": "glass",
+    "cups": "1–2 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-02-glass",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 02 Kaca",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/products/hario-v60-dripper-glass",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "02",
+    "material": "glass",
+    "cups": "1–4 cangkir"
+   }
+  },
+  {
+   "id": "dripper.hario.v60-03-glass",
+   "kind": "dripper",
+   "brand": "Hario",
+   "model": "V60 03 Kaca",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-europe.com/products/hario-v60-dripper-glass",
+   "notes": "Kapasitas cangkir dari Hario Europe. Batas dosis dan waktu drawdown tidak dipublikasikan pabrikan.",
+   "dripper": {
+    "size": "03",
+    "material": "glass",
+    "cups": "1–6 cangkir"
+   }
+  },
+  {
+   "id": "switch.hario.switch-02",
+   "kind": "switch",
+   "brand": "Hario",
+   "model": "V60 Immersion Dripper Switch 02",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-usa.com/products/switch-immersion-dripper",
+   "notes": "Kapasitas jadi 200 mL (SSD-200).",
+   "dripper": {
+    "size": "02",
+    "material": "glass",
+    "capacityML": 200
+   }
+  },
+  {
+   "id": "switch.hario.switch-03",
+   "kind": "switch",
+   "brand": "Hario",
+   "model": "V60 Immersion Dripper Switch 03",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.hario-usa.com/products/switch-immersion-dripper",
+   "notes": "Kapasitas 360 mL (SSD-360).",
+   "dripper": {
+    "size": "03",
+    "material": "glass",
+    "capacityML": 360
+   }
+  },
+  {
+   "id": "scale.acaia.pearl",
+   "kind": "scale",
+   "brand": "Acaia",
+   "model": "Pearl",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://help.acaia.co/hc/en-us/articles/360035246852",
+   "notes": "Pusat bantuan Acaia: ketelitian 0,1 g, kapasitas 2 kg, Bluetooth. Timer ada di mode utama.",
+   "scale": {
+    "resolutionG": 0.1,
+    "hasTimer": true,
+    "bluetooth": true,
+    "capacityG": 2000
+   }
+  },
+  {
+   "id": "scale.timemore.black-mirror-basic-2",
+   "kind": "scale",
+   "brand": "Timemore",
+   "model": "Black Mirror Basic 2",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://eightouncecoffee.ca/products/timemore-black-mirror-basic-2-coffee-scale",
+   "notes": "0,1 g, 2 kg, timer otomatis menurut toko. Dukungan Bluetooth tidak dikonfirmasi.",
+   "scale": {
+    "resolutionG": 0.1,
+    "hasTimer": true,
+    "capacityG": 2000
+   }
+  },
+  {
+   "id": "scale.hario.v60-drip-scale",
+   "kind": "scale",
+   "brand": "Hario",
+   "model": "V60 Drip Scale",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://global.hario.com/product/coffee/scale/VSTN.html",
+   "notes": "Halaman Hario hanya memuat dimensi. Timer bawaan dan 2 kg dari toko; ketelitian 0,1 g hanya dari satu toko, jadi dibiarkan kosong.",
+   "scale": {
+    "hasTimer": true,
+    "bluetooth": false,
+    "capacityG": 2000
+   }
+  },
+  {
+   "id": "scale.generic.tenth-timer",
+   "kind": "scale",
+   "brand": "",
+   "model": "Timbangan 0,1 g dengan timer",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "notes": "Entri umum untuk timbangan kopi biasa.",
+   "scale": {
+    "resolutionG": 0.1,
+    "hasTimer": true
+   }
+  },
+  {
+   "id": "scale.generic.gram",
+   "kind": "scale",
+   "brand": "",
+   "model": "Timbangan dapur 1 g",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "notes": "Entri umum untuk timbangan dapur tanpa timer.",
+   "scale": {
+    "resolutionG": 1,
+    "hasTimer": false
+   }
+  },
+  {
+   "id": "kettle.fellow.stagg-ekg",
+   "kind": "kettle",
+   "brand": "Fellow",
+   "model": "Stagg EKG",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://workshopcoffee.com/products/stagg-ekg-pour-over-kettle",
+   "notes": "Leher angsa dengan pengatur suhu sampai 100°C, 0,9 L. Batas bawah suhu berbeda antar sumber (40 atau 57°C), jadi dibiarkan kosong.",
+   "kettle": {
+    "tempControl": true,
+    "maxC": 100,
+    "gooseneck": true,
+    "capacityL": 0.9
+   }
+  },
+  {
+   "id": "kettle.generic.gooseneck-temp",
+   "kind": "kettle",
+   "brand": "",
+   "model": "Kettle leher angsa dengan atur suhu",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "notes": "Entri umum.",
+   "kettle": {
+    "tempControl": true,
+    "gooseneck": true
+   }
+  },
+  {
+   "id": "kettle.generic.gooseneck",
+   "kind": "kettle",
+   "brand": "",
+   "model": "Kettle leher angsa tanpa atur suhu",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "notes": "Entri umum.",
+   "kettle": {
+    "tempControl": false,
+    "gooseneck": true
+   }
+  },
+  {
+   "id": "kettle.generic.regular",
+   "kind": "kettle",
+   "brand": "",
+   "model": "Kettle biasa",
+   "source": "verified",
+   "lastUpdated": 1794960000000,
+   "notes": "Entri umum.",
+   "kettle": {
+    "tempControl": false,
+    "gooseneck": false
+   }
+  },
+  {
+   "id": "machine.gaggia.classic-evo-pro",
+   "kind": "machine",
+   "brand": "Gaggia",
+   "model": "Classic Evo Pro",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.wholelattelove.com/products/gaggia-classic-evo-pro-semi-automatic-espresso-machine",
+   "notes": "Portafilter 58 mm, OPV disetel 9 bar menurut toko dan ulasan; belum dicek di situs Gaggia.",
+   "machine": {
+    "portafilterMM": 58,
+    "pressureBar": 9
+   }
+  },
+  {
+   "id": "machine.breville.bambino-plus",
+   "kind": "machine",
+   "brand": "Breville",
+   "model": "Bambino Plus",
+   "source": "community",
+   "lastUpdated": 1794960000000,
+   "sourceURL": "https://www.harveynorman.com.au/breville-the-bambino-plus-espresso-coffee-machine.html",
+   "notes": "Portafilter 54 mm dengan dosis 19 g dan pre-infusion tekanan rendah menurut toko; belum dicek di situs Breville.",
+   "machine": {
+    "portafilterMM": 54,
+    "basketG": 19,
+    "preinfusion": true
+   }
+  }
+ ],
+ "beans": []
+}

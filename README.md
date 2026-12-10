@@ -16,6 +16,10 @@ Hub seduh kopi pribadi: 24 resep V60, Hario Switch, dan espresso yang angkanya i
 
 Engine resep sengaja satu file JavaScript yang dijalankan lewat JavaScriptCore di iOS. Server menyajikannya di `GET /v1/engine`, jadi resep bisa diperbarui tanpa rilis app. Versi baru hanya dipakai kalau lebih tinggi dari versi bawaan dan lolos pemeriksaan di semua resep.
 
+## BeanLog (mode tersambung)
+
+Selain mode lokal dan sinkron Vapor, app bisa tersambung ke BeanLog Core (kontrak sinkron v1): Akun → BeanLog → *Masuk ke BeanLog*. Mode ini tidak pernah aktif sendiri, tidak mengunggah data lokal saat masuk, memakai penyimpanan terpisah per akun/ruang kerja, dan hanya menjalankan `engine.js` bawaan. Detail, cara menjalankan di simulator dengan BeanLog terisolasi, dan batasannya: [`docs/beanlog-integration.md`](docs/beanlog-integration.md).
+
 ## Menjalankan app (Mac)
 
 ```sh
@@ -60,6 +64,21 @@ Variabel lingkungan server: `DATABASE_URL` (Postgres), `PORT`, `LOG_LEVEL`.
 | GET | `/export` | Semua data milik akun. |
 | GET | `/engine` | Skrip engine resep dan versinya. |
 | GET | `/health` | Cek hidup. |
+| GET | `/catalog/version` | Versi katalog, jumlah entri, penyedia yang aktif. |
+| GET | `/catalog/gear?type=&q=&page=&per=` | Alat (grinder, dripper, switch, scale, kettle, machine). ETag, maks 100 per halaman. |
+| GET | `/catalog/beans?q=&origin=&process=&roast=` | Bean dari penyedia yang aktif, plus atribusi wajib. |
+| POST | `/catalog/custom/sync` | Alat dan detail bean buatan pengguna, privat per akun (last-write-wins, soft delete). |
+
+Katalog (`/v1/catalog`, dibatasi 120 permintaan per menit per IP) menggabungkan beberapa penyedia: seed kurasi
+(`Server/Resources/catalog_seed.json`), entri buatan pengguna, dan coffeeDB untuk bean. Adapter coffeeDB **mati secara
+default**; nyalakan dengan `COFFEEDB_ENABLED=1` dan `COFFEEDB_API_KEY=...` hanya setelah syaratnya cocok dengan pemakaian
+lo (gratis untuk non-komersial dengan kredit, tanpa redistribusi dataset). Kunci tidak pernah dikirim ke app.
+
+Seed katalog dibundel juga di app supaya picker jalan offline. Setelah mengubahnya, salin ke kedua tempat:
+
+```sh
+cp Server/Resources/catalog_seed.json iOS/BrewBench/Resources/catalog_seed.json
+```
 
 Sinkron memakai last-write-wins per baris berdasarkan `updatedAt`. Penghapusan adalah soft delete (`deletedAt`) supaya ikut tersebar ke perangkat lain.
 
@@ -81,6 +100,8 @@ node engine/test.js && cp engine/golden.json iOS/BrewBenchTests/Resources/golden
 ```
 
 Naikkan `version` di engine kalau mau app yang sudah terpasang mengambil versi baru dari server.
+
+Mode BeanLog mengunci hash `engine.js` yang dipakai registry template BeanLog (`BLTemplates.registryEngineSHA256`). Kalau engine berubah, seduhan tetap terkirim tapi tanpa data template sampai registry BeanLog ikut diperbarui; tes `BeanLogTemplateTests` akan gagal sebagai pengingat.
 
 ## Deploy server
 

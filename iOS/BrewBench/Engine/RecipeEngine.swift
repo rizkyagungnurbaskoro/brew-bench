@@ -67,6 +67,14 @@ final class EngineStore: ObservableObject {
             .appendingPathComponent("engine.js")
     }
 
+    /// The engine shipped inside the app. BeanLog-connected mode uses only this one.
+    let bundled: RecipeEngine
+    /// The engine standalone and legacy (Vapor) mode use: a newer downloaded one if valid.
+    private var preferred: RecipeEngine
+    /// True in BeanLog-connected mode: no downloaded script is ever executed (legacy Vapor
+    /// can serve `/v1/engine`; that existing executable-update path stays for Vapor only).
+    @Published private(set) var bundledOnly = false
+
     init() {
         let bundled = RecipeEngine.bundled()
         var chosen = bundled
@@ -77,8 +85,17 @@ final class EngineStore: ObservableObject {
            Self.isHealthy(cached) {
             chosen = cached
         }
+        self.bundled = bundled
+        preferred = chosen
         engine = chosen
         learn = chosen.learnContent()
+    }
+
+    func useBundledOnly(_ on: Bool) {
+        guard on != bundledOnly else { return }
+        bundledOnly = on
+        engine = on ? bundled : preferred
+        learn = engine.learnContent()
     }
 
     /// Satu resep harus bisa dibangun di semua kombinasi dasar sebelum engine baru dipakai.
@@ -96,9 +113,11 @@ final class EngineStore: ObservableObject {
     @discardableResult
     func adopt(script: String) -> Bool {
         guard let candidate = try? RecipeEngine(script: script),
-              candidate.version > engine.version,
+              candidate.version > preferred.version,
               Self.isHealthy(candidate) else { return false }
         if let url = Self.cacheURL { try? script.write(to: url, atomically: true, encoding: .utf8) }
+        preferred = candidate
+        guard !bundledOnly else { return true }
         engine = candidate
         learn = candidate.learnContent()
         return true
