@@ -5,7 +5,6 @@ import SwiftData
 struct RootView: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var router: Router
-    @EnvironmentObject private var engineStore: EngineStore
     @EnvironmentObject private var sync: SyncService
     @EnvironmentObject private var gearStore: GearStore
     @EnvironmentObject private var catalog: CatalogService
@@ -52,17 +51,14 @@ struct RootView: View {
             if ScreenshotRoute.is(.gear, .onboarding) || (!gearStore.gear.onboarded && !screenshotOther) { showGearSetup = true }
         }
         .task {
-            engineStore.useBundledOnly(beanlog.isConnected)
             SeedData.seedBeansIfNeeded(context)
             ScreenshotRoute.apply(router: router, context: context, app: app)
-            sync.attach(context: context, app: app, engineStore: engineStore)
+            sync.attach(context: context, app: app)
             catalog.attach(context: context, app: app, gearStore: gearStore)
             await sync.syncIfPossible()
-            await sync.refreshEngine()
             await catalog.refresh()
             if beanlog.isConnected { await beanlog.syncNow() }
         }
-        .onChange(of: beanlog.isConnected) { _, connected in engineStore.useBundledOnly(connected) }
         .onChange(of: phase) { _, newPhase in
             if newPhase == .active {
                 Task { await sync.syncIfPossible() }

@@ -72,7 +72,7 @@ struct ConnectedSaveSection: View {
             if let notice = context.notice {
                 Label(notice, systemImage: "info.circle.fill").font(.nbSmall).foregroundStyle(NB.ink).nbInset(NB.surface)
             }
-            Text(L10n.BeanLog.localOnlyRating).font(.nbSmall).foregroundStyle(NB.muted)
+            Text(beanlog.supportsRating5 ? L10n.BeanLog.syncedRating : L10n.BeanLog.localOnlyRating).font(.nbSmall).foregroundStyle(NB.muted)
         }
     }
 

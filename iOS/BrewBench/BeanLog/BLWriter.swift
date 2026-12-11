@@ -50,7 +50,7 @@ struct BLWriter {
     }
     static func clean(_ tags: [String]) -> [String] { tags.map { clean($0) }.filter { !$0.isEmpty } }
 
-    private func state() throws -> BLSyncState {
+    func state() throws -> BLSyncState {
         if let s = try context.fetch(FetchDescriptor<BLSyncState>()).first {
             guard s.owner == key.directoryName else { throw WorkspaceError.ownerMismatch }
             return s
@@ -60,7 +60,7 @@ struct BLWriter {
         return s
     }
 
-    private func enqueue(_ type: String, _ payload: JSONValue, entityID: String?, dependsOn: [String]) throws -> BLOperation {
+    func enqueue(_ type: String, _ payload: JSONValue, entityID: String?, dependsOn: [String]) throws -> BLOperation {
         let st = try state()
         let op = BLOperation(opID: Self.newID(), seq: st.nextSeq, type: type, payloadJSON: try BLJSON.encode(payload),
                              owner: key.directoryName, entityID: entityID, dependsOn: dependsOn)
@@ -69,7 +69,7 @@ struct BLWriter {
         return op
     }
 
-    private func commit() throws {
+    func commit() throws {
         do {
             try beforeSave?()
             try context.save()
@@ -82,7 +82,7 @@ struct BLWriter {
     /// The registration operation that creates `entityID`, unless the server confirmed it.
     /// A refused registration is returned too: whatever depends on it is then blocked and
     /// explained instead of being retried against an entity that will never exist.
-    private func pendingRegistration(of entityID: String) throws -> String? {
+    func pendingRegistration(of entityID: String) throws -> String? {
         let done = [OperationState.applied.rawValue, OperationState.recordedWithConflict.rawValue]
         let ops = try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { !done.contains($0.state) }))
         for op in ops.sorted(by: { $0.seq > $1.seq }) where op.type == "register_coffee" || op.type == "register_bag" {
@@ -117,12 +117,13 @@ struct BLWriter {
         if d.seconds > 0 { payload["brew_time_s"] = .int(d.seconds) }
         if let g = d.grinderID { payload["grinder_id"] = .string(g) }
         if let b = d.brewerID { payload["brewer_id"] = .string(b) }
-        // Quick review: tags and note only. The 1-5 stars stay on the device (no conversion).
-        var review: [String: JSONValue] = [:]
-        if !d.tags.isEmpty { review["observed_notes"] = .array(d.tags.map(JSONValue.string)) }
+        // Quick review: tags, note and, on servers that store it, Brew Bench's own 1-5
+        // stars as `rating_5` (never converted to BeanLog's 1-10 enjoyment).
         let note = d.note
-        if !note.isEmpty { review["notes"] = .string(note) }
-        if !review.isEmpty { payload["review"] = .object(review) }
+        let stars = (1...5).contains(d.rating5) ? d.rating5 : 0
+        if let review = Self.reviewPayload(tags: d.tags, note: note, stars: stars, sendStars: try state().supportsRating5) {
+            payload["review"] = review
+        }
 
         var deps: [String] = []
         if let c = try pendingRegistration(of: d.coffeeID) { deps.append(c) }
@@ -143,42 +144,65 @@ struct BLWriter {
         return local
     }
 
-    /// Device-only stars (never sent, never converted).
+    /// The quick review of a `complete_brew` (nil when there is nothing to send). Stars go
+    /// only to servers listing `review_rating_5`; 0 means unrated and is not sent.
+    static func reviewPayload(tags: [String], note: String, stars: Int, sendStars: Bool) -> JSONValue? {
+        var review: [String: JSONValue] = [:]
+        if !tags.isEmpty { review["observed_notes"] = .array(tags.map(JSONValue.string)) }
+        if !note.isEmpty { review["notes"] = .string(note) }
+        if sendStars, (1...5).contains(stars) { review["rating_5"] = .int(stars) }
+        return review.isEmpty ? nil : .object(review)
+    }
+
+    /// Brew Bench 1-5 stars (0 = unrated). Sent as `rating_5` with a compare-and-set base when
+    /// the server stores them (Phase 7E); otherwise kept on the device only. Never converted.
     func setRating(_ local: BLLocalBrew, stars: Int) throws {
-        local.rating5 = min(5, max(0, stars))
-        try commit()
+        try editReview(local, tags: local.tags, note: local.note, stars: stars)
     }
 
     /// Queue a review edit with a per-field compare-and-set base: the server's last-known
     /// values. Own queued edits chain (the previous edit's values become the next base).
-    func editReview(_ local: BLLocalBrew, tags rawTags: [String], note rawNote: String) throws {
-        let note = Self.clean(rawNote)
-        let tags = Self.clean(rawTags)
+    /// `stars` nil leaves the rating as it is.
+    func editReview(_ local: BLLocalBrew, tags rawTags: [String], note rawNote: String, stars rawStars: Int? = nil) throws {
+        local.tags = Self.clean(rawTags)
+        local.note = Self.clean(rawNote)
+        if let rawStars { local.rating5 = min(5, max(0, rawStars)) }
+        try queueReviewDiff(local)
+        try commit()
+    }
+
+    /// Queues one compare-and-set `review_brew` for whatever the phone holds that the server (or
+    /// the queue ahead of it) does not: tags, note and, when the server stores them, stars. The
+    /// base is the value the server is known to have, chained across queued edits. Does not save.
+    func queueReviewDiff(_ local: BLLocalBrew) throws {
         var review: [String: JSONValue] = [:]
         var base: [String: JSONValue] = [:]
-        let (baseTags, baseNote) = try queuedReviewBase(local)
-        if tags != baseTags {
-            review["observed_notes"] = .array(tags.map(JSONValue.string))
+        let (baseTags, baseNote, baseStars) = try queuedReviewBase(local)
+        if local.tags != baseTags {
+            review["observed_notes"] = .array(local.tags.map(JSONValue.string))
             base["observed_notes"] = .array(baseTags.map(JSONValue.string))
         }
-        if (note.isEmpty ? nil : note) != baseNote {
-            review["notes"] = note.isEmpty ? .null : .string(note)
+        if (local.note.isEmpty ? nil : local.note) != baseNote {
+            review["notes"] = local.note.isEmpty ? .null : .string(local.note)
             base["notes"] = .optional(baseNote)
         }
-        local.tags = tags
-        local.note = note
+        let wanted: Int? = local.rating5 == 0 ? nil : local.rating5
+        if try state().supportsRating5, wanted != baseStars {
+            review["rating_5"] = wanted.map(JSONValue.int) ?? .null
+            base["rating_5"] = baseStars.map(JSONValue.int) ?? .null
+        }
         if !review.isEmpty {
             _ = try enqueue("review_brew", .object(["brew_id": .string(local.id), "review": .object(review), "base": .object(base)]),
                             entityID: local.id, dependsOn: [local.opID])
         }
-        try commit()
     }
 
     /// The base for a new review edit: the newest queued (unanswered) edit's values, else the
     /// values the server is known to have.
-    private func queuedReviewBase(_ local: BLLocalBrew) throws -> ([String], String?) {
+    private func queuedReviewBase(_ local: BLLocalBrew) throws -> ([String], String?, Int?) {
         var tags = local.serverTags
         var note = local.serverNote
+        var stars = local.serverRating5
         let id = local.id
         let p = OperationState.pending.rawValue
         let ops = try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.entityID == id && $0.state == p },
@@ -187,12 +211,16 @@ struct BLWriter {
             if op.type == "complete_brew", let r = op.payload?["review"] {
                 if case .array(let a)? = r["observed_notes"] { tags = a.compactMap(\.stringValue) } else { tags = [] }
                 note = r["notes"]?.stringValue
+                stars = r["rating_5"]?.intValue
+            } else if op.type == "complete_brew" {
+                tags = []; note = nil; stars = nil
             } else if op.type == "review_brew", let r = op.payload?["review"] {
                 if case .array(let a)? = r["observed_notes"] { tags = a.compactMap(\.stringValue) }
                 if let n = r["notes"] { note = n.stringValue }
+                if let v = r["rating_5"] { stars = v.intValue }
             }
         }
-        return (tags, note)
+        return (tags, note, stars)
     }
 
     /// Explicit resolution of a review conflict. `keepMine` re-sends the user's text with the
@@ -203,9 +231,10 @@ struct BLWriter {
         let current = conflict["current"]
         if case .array(let a)? = current?["observed_notes"] { local.serverTags = a.compactMap(\.stringValue) }
         if let n = current?["notes"] { local.serverNote = n.stringValue }
+        if let r = current?["rating_5"] { local.serverRating5 = r.intValue }
         local.reviewConflictJSON = nil
         if keepMine {
-            try editReview(local, tags: local.tags, note: local.note)
+            try editReview(local, tags: local.tags, note: local.note, stars: local.rating5)
         } else {
             // The phone's text is always kept when it differs from what is adopted.
             let adopted = local.serverNote ?? ""
@@ -216,6 +245,7 @@ struct BLWriter {
             }
             local.note = local.serverNote ?? ""
             local.tags = local.serverTags
+            if current?["rating_5"] != nil { local.rating5 = local.serverRating5 ?? 0 }
             try commit()
         }
     }
@@ -235,10 +265,10 @@ struct BLWriter {
         payload["brewed_at"] = .string(BLJSON.formatDate(brewedAt))
         // Review edits queued behind the refused operation were never sent: the resend
         // carries the current text, and those edits are retired.
-        var review: [String: JSONValue] = [:]
-        if !local.tags.isEmpty { review["observed_notes"] = .array(local.tags.map(JSONValue.string)) }
-        if !local.note.isEmpty { review["notes"] = .string(local.note) }
-        if review.isEmpty { payload.removeValue(forKey: "review") } else { payload["review"] = .object(review) }
+        if let review = Self.reviewPayload(tags: local.tags, note: local.note, stars: local.rating5,
+                                           sendStars: try state().supportsRating5) {
+            payload["review"] = review
+        } else { payload.removeValue(forKey: "review") }
         if withoutBag { payload.removeValue(forKey: "bag_id"); local.bagID = nil }
         let blocked = OperationState.blocked.rawValue
         for dependant in try context.fetch(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.state == blocked }))

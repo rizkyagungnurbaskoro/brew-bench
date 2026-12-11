@@ -14,7 +14,7 @@ Hub seduh kopi pribadi: 24 resep V60, Hario Switch, dan espresso yang angkanya i
 | `iOS/` | App SwiftUI + SwiftData, iOS 17. Proyek dibuat dengan XcodeGen. |
 | `.github/workflows/ci.yml` | Tes engine, server, dan app. |
 
-Engine resep sengaja satu file JavaScript yang dijalankan lewat JavaScriptCore di iOS. Server menyajikannya di `GET /v1/engine`, jadi resep bisa diperbarui tanpa rilis app. Versi baru hanya dipakai kalau lebih tinggi dari versi bawaan dan lolos pemeriksaan di semua resep.
+Engine resep sengaja satu file JavaScript yang dijalankan lewat JavaScriptCore di iOS. Yang dijalankan hanya `engine.js` yang dibundel di app (sejak Fase 7E tidak ada skrip unduhan yang dieksekusi; `GET /v1/engine` masih disajikan server tapi tidak dipakai app). Mengubah resep berarti merilis app baru.
 
 ## BeanLog (mode tersambung)
 
@@ -99,7 +99,7 @@ cp engine/engine.js iOS/BrewBench/Resources/engine.js
 node engine/test.js && cp engine/golden.json iOS/BrewBenchTests/Resources/golden.json
 ```
 
-Naikkan `version` di engine kalau mau app yang sudah terpasang mengambil versi baru dari server.
+Mengubah engine butuh rilis app baru; app tidak mengambil engine dari server.
 
 Mode BeanLog mengunci hash `engine.js` yang dipakai registry template BeanLog (`BLTemplates.registryEngineSHA256`). Kalau engine berubah, seduhan tetap terkirim tapi tanpa data template sampai registry BeanLog ikut diperbarui; tes `BeanLogTemplateTests` akan gagal sebagai pengingat.
 

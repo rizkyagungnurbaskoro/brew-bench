@@ -22,7 +22,7 @@ struct BLJournalEntry: Identifiable {
 
     var needsAttention: Bool {
         guard let l = local else { return server?.status == "pending" }
-        return l.stateValue == .needsReconciliation || l.stateValue == .rejected || l.hasReviewConflict
+        return l.stateValue == .needsReconciliation || l.stateValue == .rejected || l.hasReviewConflict || l.missingOnServer
     }
 }
 
@@ -51,6 +51,7 @@ enum BLJournal {
     }
 
     static func status(local l: BLLocalBrew, server s: BLServerBrew?) -> (String, Color) {
+        if l.missingOnServer { return (L10n.BeanLog.missingOnServer, NB.pink) }
         switch l.stateValue {
         case .pending: return ("\(L10n.BeanLog.savedLocally) · \(L10n.BeanLog.pendingSync)", NB.yellow)
         case .needsReconciliation: return (L10n.BeanLog.needsReconciliation, NB.orange)
@@ -84,6 +85,7 @@ struct ConnectedJournalView: View {
         VStack(alignment: .leading, spacing: NBSpace.section) {
             NBHeader(kicker: "\(entries.count) seduhan · BeanLog", title: "Jurnal")
             BeanLogSyncStatus()
+            BLRestoreBanner()
             if entries.isEmpty {
                 NBEmptyState(art: .droplet, title: "Belum ada seduhan BeanLog",
                              message: "Pilih kopi dan bag di tab Beans, lalu seduh. Seduhan tersimpan di HP dulu dan dikirim saat online.")
@@ -163,6 +165,7 @@ struct ConnectedBrewDetail: View {
                     let (text, fill) = BLJournal.status(local: l, server: server)
                     NBTag(text: text, fill: fill).accessibilityIdentifier("detail.status")
                     parameters(l)
+                    if l.missingOnServer { BLMissingBrewCard(local: l) }
                     if l.stateValue == .needsReconciliation { reconcile(l) }
                     if l.stateValue == .rejected { rejected(l) }
                     if l.hasReviewConflict { reviewConflict(l) }
@@ -275,7 +278,7 @@ struct ConnectedBrewDetail: View {
 
     private func reviewEditor(_ l: BLLocalBrew) -> some View {
         NBCard {
-            NBLabel("Bintang (hanya di HP ini)")
+            NBLabel(beanlog.supportsRating5 ? L10n.BeanLog.starsSyncedLabel : L10n.BeanLog.starsLocalLabel)
             HStack {
                 ForEach(1...5, id: \.self) { i in
                     Button { stars = stars == i ? 0 : i } label: { Image(systemName: i <= stars ? "star.fill" : "star") }
@@ -302,10 +305,10 @@ struct ConnectedBrewDetail: View {
     private func saveReview(_ l: BLLocalBrew) {
         guard let w = beanlog.workspace?.writer else { return }
         do {
-            if stars != l.rating5 { try w.setRating(l, stars: stars) }
             // Keep the order the user sees (the Taste order), so a tap-order change is no edit.
             let ordered = Taste.allCases.map(\.title).filter { tags.contains($0) } + tags.filter { t in !Taste.allCases.contains { $0.title == t } }.sorted()
-            try w.editReview(l, tags: ordered, note: note)
+            // One edit: tags, note and stars share one compare-and-set base.
+            try w.editReview(l, tags: ordered, note: note, stars: stars)
             error = nil
             beanlog.didWrite()
         } catch {

@@ -47,7 +47,7 @@ struct BeanLogAccountCard: View {
             }
             Button(L10n.BeanLog.cancel, role: .cancel) {}
         } message: { record in
-            Text(L10n.BeanLog.forgetConfirm(beanlog.pendingOperations(in: record.key)))
+            Text(beanlog.pendingOperations(in: record.key).map(L10n.BeanLog.forgetConfirm) ?? L10n.BeanLog.forgetConfirmUnknown)
         }
         .onAppear {
             if server.isEmpty {
@@ -95,6 +95,7 @@ struct BeanLogAccountCard: View {
                 Text("\(L10n.BeanLog.server): \(ws.key.server)").font(.nbMonoSmall).foregroundStyle(NB.ink)
             }
             BeanLogSyncStatus()
+            BLRestoreBanner()
             if beanlog.sessionEnded {
                 Text(L10n.BeanLog.sessionEnded).font(.nbSmall).foregroundStyle(NB.ink).nbInset(NB.yellow)
                     .accessibilityIdentifier("beanlog.sessionEnded")

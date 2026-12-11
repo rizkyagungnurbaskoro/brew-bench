@@ -198,9 +198,12 @@ enum LocalBrewState: String, Codable {
     var grinderName: String?
     var brewerID: String?
     var brewerName: String?
-    /// Brew Bench 1-5 stars (0 = unrated). Device-only: the contract has no mobile field for
-    /// it and it is never converted to BeanLog's 1-10 scale.
+    /// Brew Bench 1-5 stars (0 = unrated). Sent to BeanLog as its own `rating_5` when the
+    /// server lists the `review_rating_5` feature (Phase 7E); never converted to BeanLog's
+    /// 1-10 enjoyment.
     var rating5: Int = 0
+    /// The stars the server is known to have (nil = unrated there): the compare-and-set base.
+    var serverRating5: Int?
     var tags: [String] = []
     var note: String = ""
     var state: String = LocalBrewState.pending.rawValue
@@ -218,6 +221,16 @@ enum LocalBrewState: String, Codable {
     var reviewConflictJSON: Data?
     /// The user's text when they chose the BeanLog version in a conflict (never discarded).
     var discardedNote: String?
+    /// Restore reconciliation (Phase 7E): the server had acknowledged this brew, but after a
+    /// full re-bootstrap (server restored from a backup, or the brew deleted on the desktop)
+    /// it is not there any more. Nothing is resent until the user chooses.
+    var missingOnServer: Bool = false
+    var missingDetectedAt: Date?
+    /// The user's choice: `resent`, `resent_without_bag` or `kept_local`.
+    var restoreResolution: String?
+    /// The server reported this brew deleted (a tombstone): the phone keeps its own record, but
+    /// it is never treated as lost in a restore and never offered for resending.
+    var serverDeleted: Bool = false
 
     init(id: String, opID: String, brewedAt: Date, coffeeID: String, coffeeName: String, recipeKind: String,
          recipeName: String, doseMg: Int, ratio: Double, clicks: Int, seconds: Int) {
@@ -256,6 +269,11 @@ enum OperationState: String, Codable {
     var lastErrorDetail: String?
     var resultJSON: Data?
     var finishedAt: Date?
+    /// Restore reconciliation (Phase 7E): an applied registration whose entity is no longer
+    /// on the server after a full re-bootstrap.
+    var missingOnServer: Bool = false
+    /// The user's choice for a missing registration: `reregistered` or `dismissed`.
+    var reconciliation: String?
 
     init(opID: String, seq: Int, type: String, payloadJSON: Data, owner: String, entityID: String?, dependsOn: [String]) {
         self.opID = opID; self.seq = seq; self.type = type; self.payloadJSON = payloadJSON; self.createdAt = Date()
@@ -287,6 +305,17 @@ enum OperationState: String, Codable {
     /// Server clock minus device clock at the last meta call (seconds), for corrections
     /// such as "use the current time" when the device clock is the problem.
     var serverClockOffset: Double = 0
+    /// Optional contract features the server listed in its last meta (e.g. `review_rating_5`).
+    var serverFeatures: [String] = []
+    /// Why the last full re-bootstrap happened (`epoch_changed`, `below_floor`,
+    /// `ahead_of_server`, or nil when the server did not say), and when.
+    var lastRebuildReason: String?
+    var lastRebuildAt: Date?
+    /// A full re-bootstrap started and its restore check has not run yet. Persisted, so an
+    /// interrupted bootstrap (killed app, lost network) still gets the check when it completes.
+    var needsFullCheck: Bool = false
+
+    var supportsRating5: Bool { serverFeatures.contains(BLContract.featureRating5) }
 
     init(owner: String, deviceID: String = UUID().uuidString.lowercased()) {
         self.owner = owner

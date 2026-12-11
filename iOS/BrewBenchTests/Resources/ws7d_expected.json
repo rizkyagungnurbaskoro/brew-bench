@@ -1,0 +1,358 @@
+{
+  "bags" : [
+    {
+      "coffee" : "756ed783-ab5e-43a7-b555-b739d89f06ab",
+      "id" : "5a7c2a06-2961-476f-8f08-88d17dbfe754",
+      "pending" : true,
+      "purchased" : 200000,
+      "remaining" : 0,
+      "rev" : 0,
+      "roast" : "",
+      "status" : "active"
+    },
+    {
+      "coffee" : "c1",
+      "id" : "b1",
+      "pending" : false,
+      "purchased" : 250000,
+      "remaining" : 232000,
+      "rev" : 4,
+      "roast" : "2026-11-28",
+      "status" : "active"
+    }
+  ],
+  "coffees" : [
+    {
+      "fav" : false,
+      "id" : "756ed783-ab5e-43a7-b555-b739d89f06ab",
+      "name" : "Kopi Belum Terdaftar",
+      "notes" : [
+        "plum"
+      ],
+      "pending" : true,
+      "personal" : "",
+      "rev" : 0,
+      "roaster" : "r1"
+    },
+    {
+      "fav" : true,
+      "id" : "c1",
+      "name" : "Kopi Sintetis Satu",
+      "notes" : [
+        "peach",
+        "jasmine"
+      ],
+      "pending" : false,
+      "personal" : "catatan pribadi",
+      "rev" : 3,
+      "roaster" : "r1"
+    }
+  ],
+  "localBrews" : [
+    {
+      "at" : "1780100000",
+      "bag" : "b1",
+      "clicks" : 24,
+      "coffee" : "c1",
+      "conflict" : "eyJjb2RlIjoiaW5zdWZmaWNpZW50X3N0b2NrIiwiYmFnX2lkIjoiYjEiLCJyZXF1ZXN0ZWRfbWciOjMwMDAwMCwiYXZhaWxhYmxlX21nIjoyMzIwMDB9",
+      "discarded" : "",
+      "dose" : 300000,
+      "id" : "06ed0d74-ea28-4ef6-9eef-163103c4127b",
+      "note" : "stok kurang",
+      "op" : "8db8f3ae-4e6e-4b98-a629-f3adfdc1f2d4",
+      "outcome" : "",
+      "rating5" : 0,
+      "reviewConflict" : "",
+      "run" : "eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9",
+      "seconds" : 180,
+      "serverNote" : "",
+      "serverTags" : [
+
+      ],
+      "serverType" : "brew_observation",
+      "state" : "needsReconciliation",
+      "tags" : [
+
+      ],
+      "template" : "hoffmann"
+    },
+    {
+      "at" : "1780100000",
+      "bag" : "b1",
+      "clicks" : 24,
+      "coffee" : "c1",
+      "conflict" : "",
+      "discarded" : "",
+      "dose" : 18000,
+      "id" : "23c8ee7b-3b52-43d9-956a-b6e78220c616",
+      "note" : "sudah sinkron",
+      "op" : "21395e11-751e-4ccb-bbe4-b0a95559a4e4",
+      "outcome" : "",
+      "rating5" : 5,
+      "reviewConflict" : "",
+      "run" : "eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9",
+      "seconds" : 180,
+      "serverNote" : "sudah sinkron",
+      "serverTags" : [
+        "Bersih"
+      ],
+      "serverType" : "brew",
+      "state" : "synced",
+      "tags" : [
+        "Bersih"
+      ],
+      "template" : "hoffmann"
+    },
+    {
+      "at" : "1780100000",
+      "bag" : "b1",
+      "clicks" : 24,
+      "coffee" : "c1",
+      "conflict" : "",
+      "discarded" : "teks lama",
+      "dose" : 18000,
+      "id" : "49d35259-3224-49b7-9632-2a4c8a15a04c",
+      "note" : "catatan baru",
+      "op" : "1fbf4f35-d083-4f46-a18e-1d1d2fc3199f",
+      "outcome" : "",
+      "rating5" : 3,
+      "reviewConflict" : "eyJ0eXBlIjoic3RhbGVfcmV2aXNpb24iLCJmaWVsZHMiOlsibm90ZXMiXSwiY3VycmVudCI6eyJub3RlcyI6InZlcnNpIGRlc2t0b3AifX0=",
+      "run" : "eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9",
+      "seconds" : 180,
+      "serverNote" : "konflik review",
+      "serverTags" : [
+        "Manis"
+      ],
+      "serverType" : "",
+      "state" : "synced",
+      "tags" : [
+        "Manis"
+      ],
+      "template" : "hoffmann"
+    },
+    {
+      "at" : "1780100000",
+      "bag" : "b1",
+      "clicks" : 24,
+      "coffee" : "c1",
+      "conflict" : "",
+      "discarded" : "",
+      "dose" : 18000,
+      "id" : "77806077-4cff-4c0d-81b0-d5fb0e5516dc",
+      "note" : "ditolak",
+      "op" : "b66cbaa1-02e9-4d19-ba43-c25ca6ff42d5",
+      "outcome" : "date_in_future",
+      "rating5" : 2,
+      "reviewConflict" : "",
+      "run" : "eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9",
+      "seconds" : 180,
+      "serverNote" : "",
+      "serverTags" : [
+
+      ],
+      "serverType" : "",
+      "state" : "rejected",
+      "tags" : [
+        "Asam"
+      ],
+      "template" : "hoffmann"
+    },
+    {
+      "at" : "1780100000",
+      "bag" : "b1",
+      "clicks" : 24,
+      "coffee" : "c1",
+      "conflict" : "",
+      "discarded" : "",
+      "dose" : 18000,
+      "id" : "86845d80-dc9e-4a35-a93b-1f303d4823a8",
+      "note" : "belum terkirim",
+      "op" : "83b57f20-8cb1-4aef-8117-f6b73cb5a5ac",
+      "outcome" : "",
+      "rating5" : 4,
+      "reviewConflict" : "",
+      "run" : "eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9",
+      "seconds" : 180,
+      "serverNote" : "",
+      "serverTags" : [
+
+      ],
+      "serverType" : "",
+      "state" : "pending",
+      "tags" : [
+        "Manis"
+      ],
+      "template" : "hoffmann"
+    }
+  ],
+  "operations" : [
+    {
+      "attempts" : 0,
+      "deps" : [
+
+      ],
+      "entity" : "49d35259-3224-49b7-9632-2a4c8a15a04c",
+      "error" : "",
+      "op" : "1fbf4f35-d083-4f46-a18e-1d1d2fc3199f",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYWdfaWQiOiJiMSIsImJyZXdfaWQiOiI0OWQzNTI1OS0zMjI0LTQ5YjctOTYzMi0yYTRjOGExNWEwNGMiLCJicmV3X3RpbWVfcyI6MTgwLCJicmV3ZWRfYXQiOiIyMDI2LTA1LTMwVDAwOjEzOjIwLjAwMFoiLCJjb2ZmZWVfaWQiOiJjMSIsImRvc2VfbWciOjE4MDAwLCJncmluZF9jbGlja3MiOjI0LCJtZXRob2QiOiJwb3VyX292ZXIiLCJyZXZpZXciOnsibm90ZXMiOiJrb25mbGlrIHJldmlldyIsIm9ic2VydmVkX25vdGVzIjpbIk1hbmlzIl19LCJ0ZW1wbGF0ZSI6eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9LCJ3YXRlcl9tZyI6MzAwMDAwLCJ3YXRlcl90ZW1wX2MiOjk0fQ==",
+      "result" : "",
+      "seq" : 5,
+      "state" : "applied",
+      "type" : "complete_brew"
+    },
+    {
+      "attempts" : 2,
+      "deps" : [
+
+      ],
+      "entity" : "23c8ee7b-3b52-43d9-956a-b6e78220c616",
+      "error" : "",
+      "op" : "21395e11-751e-4ccb-bbe4-b0a95559a4e4",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYWdfaWQiOiJiMSIsImJyZXdfaWQiOiIyM2M4ZWU3Yi0zYjUyLTQzZDktOTU2YS1iNmU3ODIyMGM2MTYiLCJicmV3X3RpbWVfcyI6MTgwLCJicmV3ZWRfYXQiOiIyMDI2LTA1LTMwVDAwOjEzOjIwLjAwMFoiLCJjb2ZmZWVfaWQiOiJjMSIsImRvc2VfbWciOjE4MDAwLCJncmluZF9jbGlja3MiOjI0LCJtZXRob2QiOiJwb3VyX292ZXIiLCJyZXZpZXciOnsibm90ZXMiOiJzdWRhaCBzaW5rcm9uIiwib2JzZXJ2ZWRfbm90ZXMiOlsiQmVyc2loIl19LCJ0ZW1wbGF0ZSI6eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9LCJ3YXRlcl9tZyI6MzAwMDAwLCJ3YXRlcl90ZW1wX2MiOjk0fQ==",
+      "result" : "",
+      "seq" : 2,
+      "state" : "applied",
+      "type" : "complete_brew"
+    },
+    {
+      "attempts" : 0,
+      "deps" : [
+
+      ],
+      "entity" : "86845d80-dc9e-4a35-a93b-1f303d4823a8",
+      "error" : "",
+      "op" : "83b57f20-8cb1-4aef-8117-f6b73cb5a5ac",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYWdfaWQiOiJiMSIsImJyZXdfaWQiOiI4Njg0NWQ4MC1kYzllLTRhMzUtYTkzYi0xZjMwM2Q0ODIzYTgiLCJicmV3X3RpbWVfcyI6MTgwLCJicmV3ZWRfYXQiOiIyMDI2LTA1LTMwVDAwOjEzOjIwLjAwMFoiLCJjb2ZmZWVfaWQiOiJjMSIsImRvc2VfbWciOjE4MDAwLCJncmluZF9jbGlja3MiOjI0LCJtZXRob2QiOiJwb3VyX292ZXIiLCJyZXZpZXciOnsibm90ZXMiOiJiZWx1bSB0ZXJraXJpbSIsIm9ic2VydmVkX25vdGVzIjpbIk1hbmlzIl19LCJ0ZW1wbGF0ZSI6eyJlbmdpbmVfdmVyc2lvbiI6MSwidGVtcGxhdGVfaWQiOiJob2ZmbWFubiJ9LCJ3YXRlcl9tZyI6MzAwMDAwLCJ3YXRlcl90ZW1wX2MiOjk0fQ==",
+      "result" : "",
+      "seq" : 1,
+      "state" : "pending",
+      "type" : "complete_brew"
+    },
+    {
+      "attempts" : 0,
+      "deps" : [
+        "1fbf4f35-d083-4f46-a18e-1d1d2fc3199f"
+      ],
+      "entity" : "49d35259-3224-49b7-9632-2a4c8a15a04c",
+      "error" : "",
+      "op" : "8cc02a71-4079-4438-b8c9-5cc12e5da30a",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYXNlIjp7Im5vdGVzIjoia29uZmxpayByZXZpZXcifSwiYnJld19pZCI6IjQ5ZDM1MjU5LTMyMjQtNDliNy05NjMyLTJhNGM4YTE1YTA0YyIsInJldmlldyI6eyJub3RlcyI6ImNhdGF0YW4gYmFydSJ9fQ==",
+      "result" : "",
+      "seq" : 6,
+      "state" : "pending",
+      "type" : "review_brew"
+    },
+    {
+      "attempts" : 0,
+      "deps" : [
+
+      ],
+      "entity" : "06ed0d74-ea28-4ef6-9eef-163103c4127b",
+      "error" : "insufficient_stock",
+      "op" : "8db8f3ae-4e6e-4b98-a629-f3adfdc1f2d4",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYWdfaWQiOiJiMSIsImJyZXdfaWQiOiIwNmVkMGQ3NC1lYTI4LTRlZjYtOWVlZi0xNjMxMDNjNDEyN2IiLCJicmV3X3RpbWVfcyI6MTgwLCJicmV3ZWRfYXQiOiIyMDI2LTA1LTMwVDAwOjEzOjIwLjAwMFoiLCJjb2ZmZWVfaWQiOiJjMSIsImRvc2VfbWciOjMwMDAwMCwiZ3JpbmRfY2xpY2tzIjoyNCwibWV0aG9kIjoicG91cl9vdmVyIiwicmV2aWV3Ijp7Im5vdGVzIjoic3RvayBrdXJhbmcifSwidGVtcGxhdGUiOnsiZW5naW5lX3ZlcnNpb24iOjEsInRlbXBsYXRlX2lkIjoiaG9mZm1hbm4ifSwid2F0ZXJfbWciOjMwMDAwMCwid2F0ZXJfdGVtcF9jIjo5NH0=",
+      "result" : "",
+      "seq" : 3,
+      "state" : "recordedWithConflict",
+      "type" : "complete_brew"
+    },
+    {
+      "attempts" : 0,
+      "deps" : [
+
+      ],
+      "entity" : "77806077-4cff-4c0d-81b0-d5fb0e5516dc",
+      "error" : "date_in_future",
+      "op" : "b66cbaa1-02e9-4d19-ba43-c25ca6ff42d5",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYWdfaWQiOiJiMSIsImJyZXdfaWQiOiI3NzgwNjA3Ny00Y2ZmLTRjMGQtODFiMC1kNWZiMGU1NTE2ZGMiLCJicmV3X3RpbWVfcyI6MTgwLCJicmV3ZWRfYXQiOiIyMDI2LTA1LTMwVDAwOjEzOjIwLjAwMFoiLCJjb2ZmZWVfaWQiOiJjMSIsImRvc2VfbWciOjE4MDAwLCJncmluZF9jbGlja3MiOjI0LCJtZXRob2QiOiJwb3VyX292ZXIiLCJyZXZpZXciOnsibm90ZXMiOiJkaXRvbGFrIiwib2JzZXJ2ZWRfbm90ZXMiOlsiQXNhbSJdfSwidGVtcGxhdGUiOnsiZW5naW5lX3ZlcnNpb24iOjEsInRlbXBsYXRlX2lkIjoiaG9mZm1hbm4ifSwid2F0ZXJfbWciOjMwMDAwMCwid2F0ZXJfdGVtcF9jIjo5NH0=",
+      "result" : "",
+      "seq" : 4,
+      "state" : "rejected",
+      "type" : "complete_brew"
+    },
+    {
+      "attempts" : 0,
+      "deps" : [
+
+      ],
+      "entity" : "756ed783-ab5e-43a7-b555-b739d89f06ab",
+      "error" : "",
+      "op" : "be142605-e4b9-441b-88f1-ffd77fb752df",
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "payload" : "eyJiYWciOnsiaWQiOiI1YTdjMmEwNi0yOTYxLTQ3NmYtOGYwOC04OGQxN2RiZmU3NTQiLCJwdXJjaGFzZWRfd2VpZ2h0X21nIjoyMDAwMDB9LCJjb2ZmZWVfaWQiOiI3NTZlZDc4My1hYjVlLTQzYTctYjU1NS1iNzM5ZDg5ZjA2YWIiLCJuYW1lIjoiS29waSBCZWx1bSBUZXJkYWZ0YXIiLCJyb2FzdGVyIjp7ImlkIjoicjEifSwidGFzdGluZ19ub3RlcyI6WyJwbHVtIl19",
+      "result" : "",
+      "seq" : 7,
+      "state" : "pending",
+      "type" : "register_coffee"
+    }
+  ],
+  "roasters" : [
+    {
+      "id" : "r1",
+      "name" : "Roaster Uji",
+      "pending" : false,
+      "rev" : 2
+    }
+  ],
+  "serverBrews" : [
+    {
+      "at" : "1770000000",
+      "bag" : "",
+      "coffee" : "",
+      "dose" : -1,
+      "enjoyment" : -1,
+      "id" : "h1",
+      "note" : "riwayat",
+      "origin" : "import",
+      "rating5" : 5,
+      "rev" : 6,
+      "source" : "11111111-1111-4111-8111-111111111111",
+      "status" : "historical",
+      "tags" : [
+
+      ],
+      "type" : "brew_observation"
+    },
+    {
+      "at" : "1780000000",
+      "bag" : "b1",
+      "coffee" : "c1",
+      "dose" : 18000,
+      "enjoyment" : 8,
+      "id" : "sb1",
+      "note" : "versi desktop",
+      "origin" : "desktop",
+      "rating5" : -1,
+      "rev" : 5,
+      "source" : "",
+      "status" : "completed",
+      "tags" : [
+        "sweet"
+      ],
+      "type" : "brew"
+    }
+  ],
+  "syncState" : [
+    {
+      "bag" : "b1",
+      "bootstrapping" : false,
+      "coffee" : "c1",
+      "cursor" : "cursor-7d-1",
+      "device" : "device-7d",
+      "nextSeq" : 8,
+      "owner" : "ad7a21a509453d794ebf0266376a7394",
+      "rebootstraps" : 1,
+      "serverRev" : 42,
+      "templates" : [
+        "hoffmann",
+        "japanese"
+      ]
+    }
+  ]
+}

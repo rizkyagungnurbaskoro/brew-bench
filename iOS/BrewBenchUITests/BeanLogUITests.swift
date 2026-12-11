@@ -21,12 +21,16 @@ final class BeanLogUITests: XCTestCase {
     }
 
     private let desktop = URLSession(configuration: .ephemeral)
+    /// Production cookies are `Secure` and are not sent over loopback HTTP, so the harness's
+    /// "desktop" uses a bearer token (the same routes, same account).
+    private var deskBearer: String?
 
     @discardableResult
     private func desk(_ method: String, _ path: String, _ body: [String: Any]? = nil) throws -> [String: Any] {
         var r = URLRequest(url: URL(string: direct + "/api/v1" + path)!)
         r.httpMethod = method
         r.setValue("1", forHTTPHeaderField: "X-BeanLog-CSRF")
+        if let deskBearer { r.setValue("Bearer \(deskBearer)", forHTTPHeaderField: "Authorization") }
         if method == "POST" { r.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key") }
         if let body {
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -85,7 +89,9 @@ final class BeanLogUITests: XCTestCase {
 
     func testConnectedRoundTripThroughTheApp() throws {
         // Desktop: a coffee with one bag in the synthetic second account.
-        try desk("POST", "/auth/login", ["email": env["BEANLOG_E2E_EMAIL2"]!, "password": env["BEANLOG_E2E_PASSWORD2"]!])
+        let login = try desk("POST", "/auth/login", ["email": env["BEANLOG_E2E_EMAIL2"]!, "password": env["BEANLOG_E2E_PASSWORD2"]!,
+                                                      "client": "mobile", "device_label": "UI harness desktop"])
+        deskBearer = login["access_token"] as? String
         let coffeeName = "UI Kopi \(run)"
         let coffee = try desk("POST", "/coffees", ["name": coffeeName, "process": "washed"])
         let coffeeID = try XCTUnwrap(coffee["id"] as? Int)
@@ -98,6 +104,8 @@ final class BeanLogUITests: XCTestCase {
         app.buttons["Akun dan sinkron"].tap()
         let email = app.textFields["beanlog.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 10))
+        // On a tall screen the form can sit under the home indicator: scroll it into view first.
+        for _ in 0..<4 where !(email.isHittable && email.frame.maxY < app.frame.height - 120) { app.swipeUp() }
         email.tap(); email.typeText(env["BEANLOG_E2E_EMAIL2"]!)
         let pw = app.secureTextFields["beanlog.password"]
         pw.tap(); pw.typeText(env["BEANLOG_E2E_PASSWORD2"]!)

@@ -22,10 +22,39 @@ enum L10n {
         static func lastSync(_ rel: String) -> String { "Sinkron terakhir \(rel)" }
         static func pending(_ n: Int) -> String { n == 1 ? "1 perubahan menunggu sinkron" : "\(n) perubahan menunggu sinkron" }
         static let allSynced = "Semua tersinkron"
+        // Restore reconciliation (Phase 7E)
+        static let restoreTitle = "Cek setelah pemulihan server"
+        static func restoreBanner(_ n: Int) -> String {
+            "\(n) catatan dari HP ini sudah pernah diterima BeanLog tapi sekarang tidak ada di sana. Server mungkin dipulihkan dari cadangan, atau catatannya dihapus di desktop. Belum ada yang dikirim ulang: lo yang pilih."
+        }
+        static func restoreReason(_ reason: String?) -> String {
+            switch reason {
+            case "epoch_changed": return "BeanLog melaporkan server dipulihkan atau di-reset."
+            case "ahead_of_server": return "BeanLog melaporkan riwayat server mundur (data lebih lama dari yang pernah dilihat HP ini)."
+            case "below_floor": return "Riwayat sinkron lama dipangkas di server."
+            default: return "Sinkron dimulai ulang dari awal."
+            }
+        }
+        static let restoreOpen = "Tinjau"
+        static let restoreBrews = "Seduhan"
+        static let restoreRegistrations = "Kopi dan bag yang didaftarkan dari HP ini"
+        static let restoreResend = "Kirim ulang (potong stok)"
+        static let restoreResendNoBag = "Kirim tanpa potong stok"
+        static let restoreKeepLocal = "Simpan di HP saja"
+        static let restoreReregister = "Daftarkan ulang"
+        static let restoreDismiss = "Abaikan"
+        static let restoreStockHint = "Pilih \"tanpa potong stok\" kalau stok bag ini sudah lo koreksi manual di desktop setelah pemulihan. Seduhan yang sama tidak bisa tercatat dua kali."
+        static func restoreBagStock(_ grams: String) -> String { "Stok bag di BeanLog sekarang: \(grams)" }
+        static let restoreBagGone = "Bag ini tidak ada di BeanLog. Daftarkan ulang bag di bawah, atau kirim tanpa potong stok."
+        static let restoreCoffeeGone = "Kopi ini tidak ada di BeanLog. Daftarkan ulang kopinya dulu di bawah (kalau dari HP ini), atau simpan di HP saja."
+        static let restoreDropped = "Grinder, brewer atau resep tersimpan seduhan ini tidak ada di BeanLog. Bagian itu dilewati saat dikirim ulang; yang lain tetap sama."
+        static let restoreDependencyMissing = "Kopi atau bag seduhan ini belum ada di BeanLog."
+        static let missingOnServer = "Tidak ditemukan di BeanLog"
         static let sessionEnded = "Sesi BeanLog berakhir. Data dan perubahan yang belum terkirim tetap aman di HP ini; masuk lagi dengan akun yang sama untuk melanjutkan."
         static let signOutWarning = "Perubahan yang belum terkirim tetap disimpan di HP ini, milik akun ini, dan dikirim saat lo masuk lagi ke akun yang sama."
         static func signOutPending(_ n: Int) -> String { "\(n) perubahan belum terkirim. Tetap disimpan dan dikirim saat lo masuk lagi ke akun yang sama." }
         static let forgetDevice = "Hapus data BeanLog dari HP ini"
+        static let forgetConfirmUnknown = "Salinan ini tidak bisa dibuka, jadi jumlah perubahan yang belum terkirim tidak diketahui. Menghapusnya bisa menghilangkan perubahan itu. Data di server tidak berubah."
         static func forgetConfirm(_ n: Int) -> String {
             n == 0 ? "Salinan BeanLog di HP ini dihapus. Data di server tidak berubah."
                    : "\(n) perubahan belum terkirim akan HILANG. Data di server tidak berubah."
@@ -95,6 +124,9 @@ enum L10n {
         static let keepMine = "Pakai catatan saya"
         static let useTheirs = "Pakai versi BeanLog"
         static let localOnlyRating = "Bintang hanya disimpan di HP ini (BeanLog memakai skala 1–10 sendiri)."
+        static let syncedRating = "Bintang ikut terkirim ke BeanLog sebagai nilai Brew Bench 1–5, terpisah dari skala 1–10 BeanLog (tidak pernah dikonversi)."
+        static let starsLocalLabel = "Bintang (hanya di HP ini)"
+        static let starsSyncedLabel = "Bintang Brew Bench (ikut ke BeanLog)"
         static func enjoyment(_ n: Int) -> String { "Nilai BeanLog \(n)/10" }
 
         // Save
