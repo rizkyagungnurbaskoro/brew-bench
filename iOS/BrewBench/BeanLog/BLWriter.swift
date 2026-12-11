@@ -164,35 +164,37 @@ struct BLWriter {
     /// values. Own queued edits chain (the previous edit's values become the next base).
     /// `stars` nil leaves the rating as it is.
     func editReview(_ local: BLLocalBrew, tags rawTags: [String], note rawNote: String, stars rawStars: Int? = nil) throws {
-        let note = Self.clean(rawNote)
-        let tags = Self.clean(rawTags)
+        local.tags = Self.clean(rawTags)
+        local.note = Self.clean(rawNote)
+        if let rawStars { local.rating5 = min(5, max(0, rawStars)) }
+        try queueReviewDiff(local)
+        try commit()
+    }
+
+    /// Queues one compare-and-set `review_brew` for whatever the phone holds that the server (or
+    /// the queue ahead of it) does not: tags, note and, when the server stores them, stars. The
+    /// base is the value the server is known to have, chained across queued edits. Does not save.
+    func queueReviewDiff(_ local: BLLocalBrew) throws {
         var review: [String: JSONValue] = [:]
         var base: [String: JSONValue] = [:]
         let (baseTags, baseNote, baseStars) = try queuedReviewBase(local)
-        if tags != baseTags {
-            review["observed_notes"] = .array(tags.map(JSONValue.string))
+        if local.tags != baseTags {
+            review["observed_notes"] = .array(local.tags.map(JSONValue.string))
             base["observed_notes"] = .array(baseTags.map(JSONValue.string))
         }
-        if (note.isEmpty ? nil : note) != baseNote {
-            review["notes"] = note.isEmpty ? .null : .string(note)
+        if (local.note.isEmpty ? nil : local.note) != baseNote {
+            review["notes"] = local.note.isEmpty ? .null : .string(local.note)
             base["notes"] = .optional(baseNote)
         }
-        if let rawStars {
-            let stars = min(5, max(0, rawStars))
-            local.rating5 = stars
-            let wanted: Int? = stars == 0 ? nil : stars
-            if try state().supportsRating5, wanted != baseStars {
-                review["rating_5"] = wanted.map(JSONValue.int) ?? .null
-                base["rating_5"] = baseStars.map(JSONValue.int) ?? .null
-            }
+        let wanted: Int? = local.rating5 == 0 ? nil : local.rating5
+        if try state().supportsRating5, wanted != baseStars {
+            review["rating_5"] = wanted.map(JSONValue.int) ?? .null
+            base["rating_5"] = baseStars.map(JSONValue.int) ?? .null
         }
-        local.tags = tags
-        local.note = note
         if !review.isEmpty {
             _ = try enqueue("review_brew", .object(["brew_id": .string(local.id), "review": .object(review), "base": .object(base)]),
                             entityID: local.id, dependsOn: [local.opID])
         }
-        try commit()
     }
 
     /// The base for a new review edit: the newest queued (unanswered) edit's values, else the

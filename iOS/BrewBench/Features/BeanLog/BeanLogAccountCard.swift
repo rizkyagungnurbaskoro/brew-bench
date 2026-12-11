@@ -47,7 +47,7 @@ struct BeanLogAccountCard: View {
             }
             Button(L10n.BeanLog.cancel, role: .cancel) {}
         } message: { record in
-            Text(L10n.BeanLog.forgetConfirm(beanlog.pendingOperations(in: record.key)))
+            Text(beanlog.pendingOperations(in: record.key).map(L10n.BeanLog.forgetConfirm) ?? L10n.BeanLog.forgetConfirmUnknown)
         }
         .onAppear {
             if server.isEmpty {

@@ -19,6 +19,14 @@ enum BLRestore {
     static let acknowledgedBrewStates: Set<String> = [LocalBrewState.synced.rawValue, LocalBrewState.needsReconciliation.rawValue]
     static let registrationTypes: Set<String> = ["register_coffee", "register_bag"]
 
+    /// Reasons that mean the server's history was replaced (a restore or reset), so records it
+    /// no longer has were probably lost. `below_floor` (compaction) and `cursor_invalid` only
+    /// lose tombstones; a missing record there was deleted, not lost. An older server that gives
+    /// no reason is treated as a restore (the safe side: the user is asked, nothing is resent).
+    static func isRestoreReason(_ reason: String?) -> Bool {
+        reason == nil || reason == "epoch_changed" || reason == "ahead_of_server"
+    }
+
     /// After a pull. `fullCheck` (a re-bootstrap just completed, so the cache is the whole
     /// server state): flag what is missing. Otherwise only clear flags of items that are back.
     /// Returns how many items are flagged now. Saves once.
@@ -33,7 +41,7 @@ enum BLRestore {
             let present = serverBrewIDs.contains(local.id)
             if present {
                 if local.missingOnServer { local.missingOnServer = false; local.missingDetectedAt = nil }
-            } else if fullCheck, acknowledgedBrewStates.contains(local.state), local.restoreResolution != "kept_local" {
+            } else if fullCheck, !local.serverDeleted, acknowledgedBrewStates.contains(local.state), local.restoreResolution != "kept_local" {
                 if !local.missingOnServer { local.missingOnServer = true; local.missingDetectedAt = now }
             }
             if local.missingOnServer { flagged += 1 }
@@ -77,6 +85,9 @@ struct BLResendOptions: Equatable {
     var withoutBag: Bool
     /// Its coffee is not on the server and was not registered from this phone.
     var coffeeMissing: Bool
+    /// Optional references of the old operation (saved recipe version, grinder, brewer) that no
+    /// longer exist and would be left out of the resend.
+    var droppedReferences: [String] = []
 }
 
 extension BLWriter {
@@ -91,7 +102,19 @@ extension BLWriter {
     func resendOptions(_ local: BLLocalBrew) throws -> BLResendOptions {
         let coffee = try coffeeAvailable(local.coffeeID)
         let bag = try local.bagID.map(bagAvailable) ?? false
-        return BLResendOptions(withBag: coffee && bag, withoutBag: coffee, coffeeMissing: !coffee)
+        return BLResendOptions(withBag: coffee && bag, withoutBag: coffee, coffeeMissing: !coffee,
+                               droppedReferences: try missingReferences(local))
+    }
+
+    /// Optional references the old payload names that the (restored) server does not have.
+    private func missingReferences(_ local: BLLocalBrew) throws -> [String] {
+        var gone: [String] = []
+        if let v = local.recipeVersionID, try context.fetchCount(FetchDescriptor<BLRecipeVersion>(predicate: #Predicate { $0.id == v })) == 0 { gone.append("recipe_version_id") }
+        for (key, id) in [("grinder_id", local.grinderID), ("brewer_id", local.brewerID)] {
+            guard let id else { continue }
+            if try context.fetchCount(FetchDescriptor<BLEquipment>(predicate: #Predicate { $0.id == id })) == 0 { gone.append(key) }
+        }
+        return gone
     }
 
     /// Sends a missing brew again: same brew id (so the server can never record it twice),
@@ -108,6 +131,15 @@ extension BLWriter {
                                            sendStars: try state().supportsRating5) {
             payload["review"] = review
         } else { payload.removeValue(forKey: "review") }
+        // A recipe version, grinder or brewer created after the backup no longer exists: the
+        // server would answer `missing_dependency` forever. They are optional snapshots, so
+        // they are left out and the rest of the brew is sent as it was.
+        for key in try missingReferences(local) {
+            payload.removeValue(forKey: key)
+            if key == "recipe_version_id" { local.recipeVersionID = nil }
+            if key == "grinder_id" { local.grinderID = nil }
+            if key == "brewer_id" { local.brewerID = nil }
+        }
         var deps: [String] = []
         if let c = try pendingRegistration(of: local.coffeeID) { deps.append(c) }
         if withoutBag {

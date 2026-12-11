@@ -1094,6 +1094,136 @@ final class Phase7ETests: XCTestCase {
         XCTAssertEqual(BLRestore.missingCount(c.mainContext), 0)
     }
 
+    // MARK: Review findings (H1-H3, M1, M2)
+
+    private func brewChange(_ id: String, rev: Int = 7, note: String? = nil, stars: Int? = nil) -> String {
+        let n = note.map { "\"\($0)\"" } ?? "null", r = stars.map(String.init) ?? "null"
+        return #"{"rev":\#(rev),"type":"brew","id":"\#(id)","deleted":false,"data":{"id":"\#(id)","rev":\#(rev),"coffee_id":"c","bag_id":"b","status":"completed","method":"pour_over","dose_mg":18000,"brewed_at":"2026-12-10T07:00:00Z","review":{"enjoyment":null,"observed_notes":[],"notes":\#(n),"rating_5":\#(r)}}}"#
+    }
+
+    private func bootstrapped(_ key: WorkspaceKey, _ c: ModelContainer, _ api: StubSyncAPI) async throws -> BLSyncCoordinator {
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c", "Kopi"), StubSyncAPI.bag("b", coffee: "c", remaining: 250000)], next: "old", more: false, bootstrap: true))]
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api)
+        await sync.sync()
+        return sync
+    }
+
+    func testStarsThatNeverLeftThePhoneAreKeptAndUploaded() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        api.features = []                      // a 7D-era server: stars stay on the phone
+        let sync = try await bootstrapped(key, c, api)
+        let w = BLWriter(key: key, context: c.mainContext)
+        let l = try w.recordBrew(draft(coffee: "c", bag: "b"))
+        await sync.sync()
+        XCTAssertEqual(l.stateValue, .synced)
+        api.features = ["review_rating_5"]     // the server is upgraded
+        api.pages["old"] = [.success(try StubSyncAPI.page([brewChange(l.id, stars: nil)], next: "n1", more: false, bootstrap: false))]
+        await sync.sync()                       // learns the feature, then the feed delivers the brew
+        XCTAssertEqual(l.rating5, 4, "the phone's stars are not overwritten by the server's null")
+        await sync.sync()
+        let edit = try XCTUnwrap(api.sent.last { $0.type == "review_brew" })
+        XCTAssertEqual(edit.payload["review"]?["rating_5"]?.intValue, 4)
+        XCTAssertEqual(edit.payload["base"]?["rating_5"], JSONValue.null, "compare-and-set against what the server has")
+    }
+
+    func testRestoreDoesNotUndoReviewTextNewerThanTheBackup() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        let sync = try await bootstrapped(key, c, api)
+        let w = BLWriter(key: key, context: c.mainContext)
+        let l = try w.recordBrew(draft(coffee: "c", bag: "b", note: "catatan baru"))
+        await sync.sync()
+        XCTAssertEqual(l.serverNote, "catatan baru")
+        // The server is restored from a backup that holds the brew with an OLDER note.
+        api.pages["old"] = [.failure(.cursorExpired(reason: "epoch_changed"))]
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c", "Kopi"), StubSyncAPI.bag("b", coffee: "c", remaining: 250000),
+                                                         brewChange(l.id, note: "catatan lama", stars: 4)], next: "fresh", more: false, bootstrap: true))]
+        let r = await sync.sync()
+        XCTAssertTrue(r.rebootstrapped)
+        XCTAssertEqual(l.note, "catatan baru", "the phone's newer text is never replaced by the restored one")
+        XCTAssertEqual(l.serverNote, "catatan lama")
+        await sync.sync()
+        let edit = try XCTUnwrap(api.sent.last { $0.type == "review_brew" })
+        XCTAssertEqual(edit.payload["review"]?["notes"]?.stringValue, "catatan baru")
+        XCTAssertEqual(edit.payload["base"]?["notes"]?.stringValue, "catatan lama")
+    }
+
+    func testAnInterruptedBootstrapStillGetsTheRestoreCheck() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        let sync = try await bootstrapped(key, c, api)
+        let w = BLWriter(key: key, context: c.mainContext)
+        let l = try w.recordBrew(draft(coffee: "c", bag: "b"))
+        await sync.sync()
+        api.pages["old"] = [.failure(.cursorExpired(reason: "epoch_changed"))]
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c", "Kopi")], next: "p1", more: true, bootstrap: true))]
+        api.pages["p1"] = [.failure(.network("putus")),
+                           .success(try StubSyncAPI.page([StubSyncAPI.bag("b", coffee: "c", remaining: 250000)], next: "fresh", more: false, bootstrap: true))]
+        let first = await sync.sync()
+        XCTAssertNotNil(first.error, "the bootstrap was cut short")
+        XCTAssertFalse(l.missingOnServer, "no check on a partial cache")
+        XCTAssertTrue(try sync.state().needsFullCheck, "the pending check survives")
+        let second = await sync.sync()
+        XCTAssertNil(second.error)
+        XCTAssertTrue(l.missingOnServer, "the check ran when the bootstrap finally completed")
+        XCTAssertFalse(try sync.state().needsFullCheck)
+    }
+
+    func testCompactionOrACorruptCursorNeverFlagsRecords() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        let sync = try await bootstrapped(key, c, api)
+        let w = BLWriter(key: key, context: c.mainContext)
+        let l = try w.recordBrew(draft(coffee: "c", bag: "b"))
+        await sync.sync()
+        api.pages["old"] = [.failure(.cursorExpired(reason: "below_floor"))]
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c", "Kopi"), StubSyncAPI.bag("b", coffee: "c", remaining: 250000)], next: "fresh", more: false, bootstrap: true))]
+        let r = await sync.sync()
+        XCTAssertTrue(r.rebootstrapped)
+        XCTAssertEqual(r.missingFound, 0, "a brew deleted on the desktop is not a restore casualty")
+        XCTAssertFalse(l.missingOnServer)
+    }
+
+    func testATombstonedBrewIsNeverOfferedForResending() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        let sync = try await bootstrapped(key, c, api)
+        let w = BLWriter(key: key, context: c.mainContext)
+        let l = try w.recordBrew(draft(coffee: "c", bag: "b"))
+        await sync.sync()
+        api.pages["old"] = [.success(try StubSyncAPI.page([StubSyncAPI.tombstone("brew", l.id)], next: "n1", more: false, bootstrap: false))]
+        await sync.sync()
+        XCTAssertTrue(l.serverDeleted)
+        api.pages["n1"] = [.failure(.cursorExpired(reason: "epoch_changed"))]
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c", "Kopi"), StubSyncAPI.bag("b", coffee: "c", remaining: 250000)], next: "fresh", more: false, bootstrap: true))]
+        let r = await sync.sync()
+        XCTAssertEqual(r.missingFound, 0)
+        XCTAssertFalse(l.missingOnServer)
+    }
+
+    func testResendLeavesOutReferencesTheRestoredServerLacks() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        let sync = try await bootstrapped(key, c, api)
+        let w = BLWriter(key: key, context: c.mainContext)
+        var d = draft(coffee: "c", bag: "b")
+        d.grinderID = "g-after-backup"; d.grinderName = "Grinder baru"
+        let l = try w.recordBrew(d)
+        await sync.sync()
+        api.pages["old"] = [.failure(.cursorExpired(reason: "epoch_changed"))]
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c", "Kopi"), StubSyncAPI.bag("b", coffee: "c", remaining: 250000)], next: "fresh", more: false, bootstrap: true))]
+        await sync.sync()
+        XCTAssertTrue(l.missingOnServer)
+        XCTAssertEqual(try w.resendOptions(l).droppedReferences, ["grinder_id"])
+        try w.resendMissing(l, withoutBag: false)
+        await sync.sync()
+        let resent = try XCTUnwrap(api.sent.last { $0.type == "complete_brew" })
+        XCTAssertNil(resent.payload["grinder_id"], "never an endless missing_dependency loop")
+        XCTAssertEqual(resent.payload["bag_id"]?.stringValue, "b")
+        XCTAssertEqual(l.stateValue, .synced)
+    }
+
     func testDownloadedEngineCacheIsDeletedUnread() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engine-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

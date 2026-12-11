@@ -263,3 +263,14 @@ The harness's "desktop" authenticates with a bearer token because production coo
 `Secure` and are not sent over loopback HTTP. Run only against disposable BeanLog instances
 with synthetic accounts. The restore test is three orchestrated phases (`R1`, `R2`, `R3`)
 around a real backup and restore of the instance's volume.
+
+## 14. Isolated development build for a real device
+
+For the first connectivity test on a physical iPhone, install a **separate** build that cannot
+touch the real app's data: `PRODUCT_BUNDLE_IDENTIFIER=com.kiigung.brewbench.dev` and
+`BB_DISPLAY_NAME="Brew Bench Dev"` (both build settings; the project defaults stay
+`com.kiigung.brewbench` / "Brew Bench"). A different bundle id means its own sandbox
+(Application Support, UserDefaults, SwiftData stores) and its own Keychain access group; the
+Keychain service name is derived from the bundle id as well. Use the Release configuration (HTTPS
+only, no debug hooks). Step by step, with the signing checks: BeanLog repository,
+`docs/connected-alpha.md` §7. The legacy store and the production app are never opened by it.

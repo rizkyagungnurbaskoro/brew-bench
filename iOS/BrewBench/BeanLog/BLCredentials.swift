@@ -28,7 +28,9 @@ protocol BLCredentialStoring {
 }
 
 struct BLKeychainStore: BLCredentialStoring {
-    var service = "com.kiigung.brewbench.beanlog"
+    /// Derived from the bundle id: the production app keeps `com.kiigung.brewbench.beanlog` (its
+    /// existing items), and a development build (another bundle id) never shares a service.
+    var service = (Bundle.main.bundleIdentifier ?? "com.kiigung.brewbench") + ".beanlog"
 
     enum KeychainError: Error { case status(OSStatus) }
 

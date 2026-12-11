@@ -53,6 +53,7 @@ enum L10n {
         static let signOutWarning = "Perubahan yang belum terkirim tetap disimpan di HP ini, milik akun ini, dan dikirim saat lo masuk lagi ke akun yang sama."
         static func signOutPending(_ n: Int) -> String { "\(n) perubahan belum terkirim. Tetap disimpan dan dikirim saat lo masuk lagi ke akun yang sama." }
         static let forgetDevice = "Hapus data BeanLog dari HP ini"
+        static let forgetConfirmUnknown = "Salinan ini tidak bisa dibuka, jadi jumlah perubahan yang belum terkirim tidak diketahui. Menghapusnya bisa menghilangkan perubahan itu. Data di server tidak berubah."
         static func forgetConfirm(_ n: Int) -> String {
             n == 0 ? "Salinan BeanLog di HP ini dihapus. Data di server tidak berubah."
                    : "\(n) perubahan belum terkirim akan HILANG. Data di server tidak berubah."

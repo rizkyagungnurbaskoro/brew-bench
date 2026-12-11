@@ -166,9 +166,10 @@ final class BeanLogConnection: ObservableObject {
     }
 
     /// Pending operations of a (signed-out) workspace store, for the delete confirmation.
-    func pendingOperations(in key: WorkspaceKey) -> Int {
+    /// `nil` when the store cannot be opened: the count is unknown, never "0".
+    func pendingOperations(in key: WorkspaceKey) -> Int? {
         if let ws = workspace, ws.key == key { return pendingCount }
-        guard let container = try? WorkspaceDirectory.openContainer(for: key, base: storeBase) else { return 0 }
+        guard let container = try? WorkspaceDirectory.openContainer(for: key, base: storeBase) else { return nil }
         let p = OperationState.pending.rawValue
         return (try? container.mainContext.fetchCount(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.state == p }))) ?? 0
     }

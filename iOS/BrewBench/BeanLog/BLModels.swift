@@ -228,6 +228,9 @@ enum LocalBrewState: String, Codable {
     var missingDetectedAt: Date?
     /// The user's choice: `resent`, `resent_without_bag` or `kept_local`.
     var restoreResolution: String?
+    /// The server reported this brew deleted (a tombstone): the phone keeps its own record, but
+    /// it is never treated as lost in a restore and never offered for resending.
+    var serverDeleted: Bool = false
 
     init(id: String, opID: String, brewedAt: Date, coffeeID: String, coffeeName: String, recipeKind: String,
          recipeName: String, doseMg: Int, ratio: Double, clicks: Int, seconds: Int) {
@@ -308,6 +311,9 @@ enum OperationState: String, Codable {
     /// `ahead_of_server`, or nil when the server did not say), and when.
     var lastRebuildReason: String?
     var lastRebuildAt: Date?
+    /// A full re-bootstrap started and its restore check has not run yet. Persisted, so an
+    /// interrupted bootstrap (killed app, lost network) still gets the check when it completes.
+    var needsFullCheck: Bool = false
 
     var supportsRating5: Bool { serverFeatures.contains(BLContract.featureRating5) }
 

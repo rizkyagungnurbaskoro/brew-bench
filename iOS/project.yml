@@ -18,7 +18,7 @@ targets:
     info:
       path: BrewBench/Info.plist
       properties:
-        CFBundleDisplayName: Brew Bench
+        CFBundleDisplayName: $(BB_DISPLAY_NAME)
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: LaunchLogo
@@ -32,6 +32,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kiigung.brewbench
+        # Overridden only for the isolated development build (docs/beanlog-integration.md §14).
+        BB_DISPLAY_NAME: Brew Bench
         SWIFT_VERSION: "5.9"
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
