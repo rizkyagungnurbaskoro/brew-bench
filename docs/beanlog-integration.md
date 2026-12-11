@@ -285,3 +285,12 @@ iOS 17.4 simulator two tests fail (`testFailedSaveLeavesNothingBehind`,
 `testPersistenceFailureNeitherAppliesPageNorAdvancesCursor`): after an injected save failure
 `ModelContext.rollback()` leaves the unsaved inserts visible there. The deployment target is
 iOS 17.0, so treat iOS 17.x as unverified for failed-save recovery.
+
+### 14.2 Renewing the dev build (Personal Team, 7 days)
+
+`iOS/Tools/renew-dev-app.sh` (`--check` only reports) rebuilds Release with the same bundle id
+(`com.kiigung.brewbench.dev`) and team, refuses any other bundle id or application-identifier, and
+installs over the existing app with `devicectl`, which keeps its SwiftData and Keychain items. It never
+uninstalls. Xcode reuses the current profile until it is close to expiry, so run it on the last day or
+after expiry; a profile built on 2026-12-11 expires 2026-12-18 23:20 UTC. Operator guide:
+BeanLog repository, `docs/personal-alpha.md` §5.
