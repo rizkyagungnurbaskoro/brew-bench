@@ -274,3 +274,14 @@ touch the real app's data: `PRODUCT_BUNDLE_IDENTIFIER=com.kiigung.brewbench.dev`
 Keychain service name is derived from the bundle id as well. Use the Release configuration (HTTPS
 only, no debug hooks). Step by step, with the signing checks: BeanLog repository,
 `docs/connected-alpha.md` §7. The legacy store and the production app are never opened by it.
+
+### 14.1 Verified on a real device and known limits (2026-12-12)
+
+The dev build (Release, signed by the Personal Team) was installed on an iPhone 13 Pro Max (iOS 18.3.1)
+and passed the connected round trip against Core over Tailscale HTTPS with a synthetic account (250 g
+bag → 20 g offline brew → 230 g, one brew, one consumption event, mobile `rating_5` and notes). The
+hermetic suite (141 tests, 14 live/UI skipped) passes on the iOS 18.2 and 26.3 simulators. On an
+iOS 17.4 simulator two tests fail (`testFailedSaveLeavesNothingBehind`,
+`testPersistenceFailureNeitherAppliesPageNorAdvancesCursor`): after an injected save failure
+`ModelContext.rollback()` leaves the unsaved inserts visible there. The deployment target is
+iOS 17.0, so treat iOS 17.x as unverified for failed-save recovery.
