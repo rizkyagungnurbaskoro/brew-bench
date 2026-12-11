@@ -8,6 +8,8 @@ enum BLContract {
     static let version = 1
     static let engineFamily = "brewbench-engine"
     static let maxOperationsPerBatch = 50
+    /// Meta feature: reviews carry Brew Bench's own 1-5 `rating_5` (Phase 7E servers).
+    static let featureRating5 = "review_rating_5"
     static let maxPageSize = 500
     /// Request limits approved by the owner (Phase 7D): 1 MiB sync, 8 MiB import.
     static let maxSyncRequestBytes = 1 << 20
@@ -67,6 +69,8 @@ struct BLErrorBody: Decodable {
     let code: String?
     let detail: String?
     var errors: [Field]? = nil
+    /// 410 `cursor_expired` reason (Phase 7E servers).
+    var reason: String? = nil
 
     struct Field: Decodable { let field: String? }
 
@@ -102,11 +106,13 @@ struct BLMeta: Decodable {
     let recipeEngine: String
     let recipeEngineVersion: Int
     let templates: [BLTemplateSummary]
+    /// Optional features (Phase 7E servers); absent on older servers.
+    let features: [String]?
     enum CodingKeys: String, CodingKey {
         case contractVersion = "contract_version", workspaceID = "workspace_id", serverRev = "server_rev"
         case serverTime = "server_time", maxPageSize = "max_page_size", maxOperationsPerBatch = "max_operations_per_batch"
         case maxRequestBytes = "max_request_bytes", tombstoneRetentionDays = "tombstone_retention_days"
-        case recipeEngine = "recipe_engine", recipeEngineVersion = "recipe_engine_version", templates
+        case recipeEngine = "recipe_engine", recipeEngineVersion = "recipe_engine_version", templates, features
     }
 }
 
@@ -236,7 +242,9 @@ struct BLQuickReview: Decodable {
     let enjoyment: Int?
     let observedNotes: [String]
     let notes: String?
-    enum CodingKeys: String, CodingKey { case enjoyment, observedNotes = "observed_notes", notes }
+    /// Brew Bench 1-5 stars as BeanLog stores them (Phase 7E); never derived from enjoyment.
+    let rating5: Int?
+    enum CodingKeys: String, CodingKey { case enjoyment, observedNotes = "observed_notes", notes, rating5 = "rating_5" }
 }
 
 struct BLTemplateRunData: Decodable {

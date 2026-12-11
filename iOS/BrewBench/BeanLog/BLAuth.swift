@@ -6,7 +6,9 @@ enum BLError: LocalizedError, Equatable {
     case invalidCredentials
     case throttled(retryAfter: Int?)
     case sessionEnded(String)
-    case cursorExpired
+    /// 410: bootstrap again. `reason` (Phase 7E servers): `epoch_changed` (restored from a
+    /// backup or reset), `below_floor` (compaction) or `ahead_of_server`.
+    case cursorExpired(reason: String?)
     case cursorInvalid
     case contractUnsupported
     case foreignOrigin
@@ -108,7 +110,7 @@ enum BLHTTP {
     static func failure(_ data: Data, _ r: HTTPURLResponse) -> BLError {
         let body = errorBody(data)
         switch r.statusCode {
-        case 410: return .cursorExpired
+        case 410: return .cursorExpired(reason: body?.reason)
         case 413: return .tooLarge
         case 429: return .throttled(retryAfter: retryAfter(r))
         case 503: return .unavailable(retryAfter: retryAfter(r))

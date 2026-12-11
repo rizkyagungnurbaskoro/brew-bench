@@ -49,6 +49,8 @@ final class BeanLogConnection: ObservableObject {
     @Published private(set) var sessionEnded = false
     @Published private(set) var statusText: String?
     @Published private(set) var pendingCount = 0
+    /// Restore reconciliation: acknowledged items the server no longer has (Phase 7E).
+    @Published private(set) var missingCount = 0
     @Published private(set) var lastSyncAt: Date?
     /// Bumped after every sync so views re-read the store.
     @Published private(set) var revision = 0
@@ -210,10 +212,23 @@ final class BeanLogConnection: ObservableObject {
         refreshCounts()
     }
 
+    /// The server stores Brew Bench stars (`review_rating_5`); otherwise they stay on the phone.
+    var supportsRating5: Bool {
+        guard let ws = workspace else { return false }
+        return (try? ws.context.fetch(FetchDescriptor<BLSyncState>()).first)?.supportsRating5 ?? false
+    }
+
+    /// Why the last full re-bootstrap happened (server restore, compaction), if it said.
+    var lastRebuildReason: String? {
+        guard let ws = workspace else { return nil }
+        return (try? ws.context.fetch(FetchDescriptor<BLSyncState>()).first)?.lastRebuildReason
+    }
+
     func refreshCounts() {
-        guard let ws = workspace else { pendingCount = 0; return }
+        guard let ws = workspace else { pendingCount = 0; missingCount = 0; return }
         let p = OperationState.pending.rawValue
         pendingCount = (try? ws.context.fetchCount(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.state == p }))) ?? 0
+        missingCount = BLRestore.missingCount(ws.context)
         lastSyncAt = (try? ws.context.fetch(FetchDescriptor<BLSyncState>()).first)?.lastSyncAt
         revision += 1
     }

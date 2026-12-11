@@ -28,6 +28,8 @@ final class BLSyncCoordinator {
         var applied = 0
         var pages = 0
         var rebootstrapped = false
+        /// Restore reconciliation: acknowledged items found missing after a re-bootstrap.
+        var missingFound = 0
         var error: BLError?
     }
 
@@ -76,6 +78,7 @@ final class BLSyncCoordinator {
             st.registryTemplateIDs = meta.templates.map(\.templateID)
             st.registryMethods = meta.templates.map(\.method)
             st.registryEngineVersion = meta.recipeEngineVersion
+            st.serverFeatures = (meta.features ?? []).sorted()
             st.serverClockOffset = meta.serverTime.timeIntervalSince(now())
             try context.save()
             // A push that cannot finish (a refused request, a server error) never stops the
@@ -91,6 +94,7 @@ final class BLSyncCoordinator {
             report.applied = pulled.applied
             report.pages = pulled.pages
             report.rebootstrapped = pulled.rebootstrapped
+            report.missingFound = try BLRestore.reconcile(context: context, fullCheck: pulled.rebootstrapped, now: now())
             st.lastSyncAt = now()
             st.lastError = nil
             try context.save()
@@ -120,8 +124,10 @@ final class BLSyncCoordinator {
             let page: BLChangePage
             do {
                 page = try await api.changes(cursor: st.cursor, limit: pageSize)
-            } catch BLError.cursorExpired {
-                guard !rebootstrapped else { throw BLError.cursorExpired }
+            } catch BLError.cursorExpired(let reason) {
+                guard !rebootstrapped else { throw BLError.cursorExpired(reason: reason) }
+                st.lastRebuildReason = reason
+                st.lastRebuildAt = now()
                 try resetServerCache()
                 rebootstrapped = true
                 continue
@@ -246,8 +252,9 @@ final class BLSyncCoordinator {
             o.status = d.status; o.coffeeID = d.coffeeID.lowercased(); o.bagID = d.bagID.lowercased(); o.recipeVersionID = d.recipeVersionID?.lowercased()
             o.method = d.method; o.doseMg = d.doseMg; o.waterMg = d.waterMg; o.brewTimeS = d.brewTimeS; o.grind = d.grindSetting
             o.brewedAt = d.brewedAt; o.enjoyment = d.review?.enjoyment; o.tags = d.review?.observedNotes ?? []; o.note = d.review?.notes
+            o.rating5 = d.review?.rating5
             o.templateID = d.templateRun?.templateID
-            try reconcileLocal(id: id, entityType: "brew", tags: o.tags, note: o.note)
+            try reconcileLocal(id: id, entityType: "brew", tags: o.tags, note: o.note, rating5: o.rating5)
         case "brew_observation":
             let d = try data.decode(BLObservationData.self)
             let o = try serverBrew(id, rev: d.rev, type: "brew_observation", status: d.stockStatus, origin: d.origin, brewedAt: d.brewedAt)
@@ -258,7 +265,8 @@ final class BLSyncCoordinator {
             o.rating5 = d.rating5; o.tags = d.tags; o.note = d.note; o.stockConflict = d.stockConflict
             o.resolvedBrewID = d.resolvedBrewID?.lowercased(); o.resolutionReason = d.resolutionReason
             o.sourceID = d.source?["source_id"]?.stringValue?.lowercased()
-            try reconcileLocal(id: id, entityType: "brew_observation", tags: d.tags, note: d.note, stockStatus: d.stockStatus)
+            try reconcileLocal(id: id, entityType: "brew_observation", tags: d.tags, note: d.note, rating5: d.rating5,
+                               stockStatus: d.stockStatus)
         case "recipe_favorite":
             let d = try data.decode(BLFavoriteData.self)
             let o = try first(BLFavorite.self, #Predicate { $0.id == id }) ?? insert(BLFavorite(id: id, rev: d.rev))
@@ -280,11 +288,16 @@ final class BLSyncCoordinator {
 
     /// The server's copy of a brew made here: learn the authoritative state and the review
     /// the server has (the next edit's base). Local text with unsent edits is never replaced.
-    private func reconcileLocal(id: String, entityType: String, tags: [String], note: String?, stockStatus: String? = nil) throws {
+    private func reconcileLocal(id: String, entityType: String, tags: [String], note: String?, rating5: Int?,
+                                stockStatus: String? = nil) throws {
         guard let local = try first(BLLocalBrew.self, #Predicate { $0.id == id }) else { return }
         local.serverEntityType = entityType
         local.serverTags = tags
         local.serverNote = note
+        local.serverRating5 = rating5
+        // It is on the server (again): nothing to reconcile.
+        local.missingOnServer = false
+        local.missingDetectedAt = nil
         if local.stateValue == .pending || local.stateValue == .rejected {
             // The operation's answer was lost but the server has the brew.
             local.state = (stockStatus == "pending" ? LocalBrewState.needsReconciliation : .synced).rawValue
@@ -478,12 +491,14 @@ final class BLSyncCoordinator {
                 local.serverEntityType = r.entity?.type
                 local.serverTags = local.tags
                 local.serverNote = local.note.isEmpty ? nil : local.note
+                local.serverRating5 = op.payload?["review"]?["rating_5"]?.intValue
             case .recordedWithConflict:
                 local.state = LocalBrewState.needsReconciliation.rawValue
                 local.serverEntityType = r.entity?.type ?? "brew_observation"
                 local.conflictJSON = try? BLJSON.encode(r.conflict ?? .null)
                 local.serverTags = local.tags
                 local.serverNote = local.note.isEmpty ? nil : local.note
+                local.serverRating5 = op.payload?["review"]?["rating_5"]?.intValue
             case .conflict where r.conflict?["code"]?.stringValue == "already_exists" || op.lastErrorCode == "already_exists":
                 // The server already has this brew id: it is ours (same public id). The feed
                 // carries its authoritative state; never resend it as a second brew.
@@ -500,6 +515,7 @@ final class BLSyncCoordinator {
             case .applied:
                 if let tags = sent?["observed_notes"], case .array(let a) = tags { local.serverTags = a.compactMap(\.stringValue) }
                 if let n = sent?["notes"] { local.serverNote = n.stringValue }
+                if let r = sent?["rating_5"] { local.serverRating5 = r.intValue }
             case .conflict:
                 // A concurrent change of the same field: nothing was applied. The user's text
                 // stays exactly as typed; the server's current value is kept for the choice.

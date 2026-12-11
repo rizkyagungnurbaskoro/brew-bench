@@ -95,6 +95,7 @@ struct BeanLogAccountCard: View {
                 Text("\(L10n.BeanLog.server): \(ws.key.server)").font(.nbMonoSmall).foregroundStyle(NB.ink)
             }
             BeanLogSyncStatus()
+            BLRestoreBanner()
             if beanlog.sessionEnded {
                 Text(L10n.BeanLog.sessionEnded).font(.nbSmall).foregroundStyle(NB.ink).nbInset(NB.yellow)
                     .accessibilityIdentifier("beanlog.sessionEnded")

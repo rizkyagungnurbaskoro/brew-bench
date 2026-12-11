@@ -56,49 +56,39 @@ final class RecipeEngine {
     }
 }
 
-/// Memegang engine yang aktif. Memakai versi unduhan dari server kalau lebih baru dan valid.
+/// Holds the recipe engine. Only the `engine.js` bundled inside the app is ever executed
+/// (Phase 7E): no script is downloaded, cached or adopted at runtime, in any mode. A script
+/// that an older build cached from a Vapor server's `/v1/engine` is deleted on launch,
+/// never evaluated.
 @MainActor
 final class EngineStore: ObservableObject {
     @Published private(set) var engine: RecipeEngine
     @Published private(set) var learn: LearnContent?
 
-    private static var cacheURL: URL? {
-        try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    /// Where builds before Phase 7E cached a downloaded engine.
+    nonisolated static var legacyCacheURL: URL? {
+        try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
             .appendingPathComponent("engine.js")
     }
 
-    /// The engine shipped inside the app. BeanLog-connected mode uses only this one.
+    /// The engine shipped inside the app (the only one).
     let bundled: RecipeEngine
-    /// The engine standalone and legacy (Vapor) mode use: a newer downloaded one if valid.
-    private var preferred: RecipeEngine
-    /// True in BeanLog-connected mode: no downloaded script is ever executed (legacy Vapor
-    /// can serve `/v1/engine`; that existing executable-update path stays for Vapor only).
-    @Published private(set) var bundledOnly = false
 
-    init() {
+    init(legacyCache: URL? = EngineStore.legacyCacheURL) {
+        Self.removeLegacyCache(at: legacyCache)
         let bundled = RecipeEngine.bundled()
-        var chosen = bundled
-        if let url = Self.cacheURL,
-           let script = try? String(contentsOf: url, encoding: .utf8),
-           let cached = try? RecipeEngine(script: script),
-           cached.version > bundled.version,
-           Self.isHealthy(cached) {
-            chosen = cached
-        }
         self.bundled = bundled
-        preferred = chosen
-        engine = chosen
-        learn = chosen.learnContent()
+        engine = bundled
+        learn = bundled.learnContent()
     }
 
-    func useBundledOnly(_ on: Bool) {
-        guard on != bundledOnly else { return }
-        bundledOnly = on
-        engine = on ? bundled : preferred
-        learn = engine.learnContent()
+    /// Deletes a previously downloaded engine without reading or running it.
+    static func removeLegacyCache(at url: URL?) {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
-    /// Satu resep harus bisa dibangun di semua kombinasi dasar sebelum engine baru dipakai.
+    /// Satu resep harus bisa dibangun di semua kombinasi dasar (engine checks in tests).
     static func isHealthy(_ e: RecipeEngine) -> Bool {
         guard !e.recipes.isEmpty else { return false }
         for r in e.recipes {
@@ -107,19 +97,5 @@ final class EngineStore: ObservableObject {
             }
         }
         return e.learnContent() != nil
-    }
-
-    /// Dipanggil setelah mengunduh dari server. Mengembalikan true kalau engine diganti.
-    @discardableResult
-    func adopt(script: String) -> Bool {
-        guard let candidate = try? RecipeEngine(script: script),
-              candidate.version > preferred.version,
-              Self.isHealthy(candidate) else { return false }
-        if let url = Self.cacheURL { try? script.write(to: url, atomically: true, encoding: .utf8) }
-        preferred = candidate
-        guard !bundledOnly else { return true }
-        engine = candidate
-        learn = candidate.learnContent()
-        return true
     }
 }
