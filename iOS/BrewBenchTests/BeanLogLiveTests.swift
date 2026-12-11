@@ -38,6 +38,9 @@ final class BeanLogLiveTests: XCTestCase {
     final class Desktop {
         let base: String
         let session = URLSession(configuration: .ephemeral)
+        /// Production cookies are `Secure` and URLSession will not send them over loopback
+        /// HTTP, so the harness's "desktop" authenticates with a bearer token (same routes).
+        private var bearer: String?
         init(base: String) { self.base = base }
 
         @discardableResult
@@ -45,6 +48,7 @@ final class BeanLogLiveTests: XCTestCase {
             var r = URLRequest(url: URL(string: base + "/api/v1" + path)!)
             r.httpMethod = method
             r.setValue("1", forHTTPHeaderField: "X-BeanLog-CSRF")
+            if let bearer { r.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
             if method == "POST" { r.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key") }
             if let body {
                 r.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -56,7 +60,9 @@ final class BeanLogLiveTests: XCTestCase {
             return d.isEmpty ? .null : ((try? JSONDecoder().decode(JSONValue.self, from: d)) ?? .null)
         }
         func login(_ email: String, _ password: String) async throws {
-            try await call("POST", "/auth/login", ["email": email, "password": password], expect: 200)
+            let r = try await call("POST", "/auth/login", ["email": email, "password": password, "client": "mobile",
+                                                           "device_label": "E2E desktop harness"], expect: 200)
+            bearer = r["access_token"]?.stringValue
         }
     }
 
@@ -289,6 +295,8 @@ final class BeanLogLiveTests: XCTestCase {
 
     func testAccountsAndServersAreIsolatedAndRotationIsSerial() async throws {
         try XCTSkipIf(env["BEANLOG_E2E_PASSWORD2"] == nil, "second account not configured")
+        // Own synthetic coffee, so the test does not depend on what the account already holds.
+        try await desktop().call("POST", "/coffees", ["name": "Isolasi \(run)"], expect: 201)
         let first = try await signIn()
         await first.coordinator.sync()
         try first.writer.recordBrew(try templateDraft(coffee: try XCTUnwrap(try first.context.fetch(FetchDescriptor<BLCoffee>()).first), bag: nil, doseG: 15))
@@ -438,5 +446,143 @@ final class BeanLogLiveTests: XCTestCase {
         let bag = try await d.call("GET", "/bags/\(info["bag"] as! Int)", expect: 200)
         XCTAssertEqual(bag["remaining_weight_mg"]?.intValue, 80_000, "exactly one deduction across the rebuild")
         print("E2E-EVIDENCE 410: cursor \(before.cursor ?? "-") expired, rebootstrapped, brew \(brewID) synced once, bag 100000 -> \(bag["remaining_weight_mg"]?.intValue ?? -1)")
+    }
+
+    // MARK: Phase 7E required demonstration (synthetic data only)
+
+    func testRequiredDemonstration250gBagOffline20gBrew() async throws {
+        let d = try await desktop()
+        let name = "Demo Sintetis \(run)"
+        // 1-2. A synthetic 250 g bag registered on BeanLog reaches the phone.
+        let (desktopCoffee, desktopBag) = try await createDesktopCoffee(d, name: name, bagG: 250)
+        let c = try await signIn()
+        let r1 = await c.coordinator.sync()
+        XCTAssertNil(r1.error)
+        let kopi = try coffee(named: name, in: c)
+        let theBag = try bag(of: kopi.id, in: c)
+        XCTAssertEqual(theBag.remainingMg, 250_000)
+        // 3. A 20 g brew completed offline, with stars, tags and a note.
+        try await setOffline(true)
+        let local = try c.writer.recordBrew(try templateDraft(coffee: kopi, bag: theBag, doseG: 20, note: "catatan dari HP"))
+        let r10 = await c.coordinator.sync()
+        XCTAssertNotNil(r10.error)
+        XCTAssertEqual(local.stateValue, .pending)
+        // 4-5. Back online: remaining stock is exactly 230 g.
+        try await setOffline(false)
+        clock = clock.addingTimeInterval(3600)
+        let r2 = await c.coordinator.sync()
+        XCTAssertNil(r2.error)
+        XCTAssertEqual(local.stateValue, .synced)
+        let bagNow = try await d.call("GET", "/bags/\(desktopBag)", expect: 200)
+        XCTAssertEqual(bagNow["remaining_weight_mg"]?.intValue, 230_000)
+        // 6. One brew record and one consumption event.
+        let brews = try await d.call("GET", "/brews?coffee_id=\(desktopCoffee)&limit=50", expect: 200)
+        guard case .array(let items)? = brews["items"], items.count == 1, let sid = items[0]["id"]?.intValue else { return XCTFail("one brew") }
+        let events = try await consumptionEvents(d, bag: desktopBag)
+        XCTAssertEqual(events, 1)
+        // 7. Mobile stars (rating_5, not enjoyment) and notes appear on the desktop.
+        let review = try await d.call("GET", "/brews/\(sid)", expect: 200)["review"]
+        XCTAssertEqual(review?["rating_5"]?.intValue, 5)
+        XCTAssertNil(review?["enjoyment"]?.intValue, "stars are never converted to the 1-10 scale")
+        XCTAssertEqual(review?["notes"]?.stringValue, "catatan dari HP")
+        XCTAssertEqual(review?["observed_notes"], .array([.string("Manis")]))
+        // 8. A note edited on the desktop appears on the phone (nothing queued, so it is adopted).
+        try await d.call("PUT", "/brews/\(sid)/review", ["notes": "diubah di desktop", "observed_notes": ["Manis"]], expect: 200)
+        let r3 = await c.coordinator.sync()
+        XCTAssertNil(r3.error)
+        XCTAssertEqual(local.note, "diubah di desktop")
+        XCTAssertEqual(local.rating5, 5, "the desktop edit kept the phone's stars")
+        let afterEdit = try await d.call("GET", "/brews/\(sid)", expect: 200)["review"]
+        XCTAssertEqual(afterEdit?["rating_5"]?.intValue, 5)
+        // A phone star change reaches the desktop as its own value.
+        try c.writer.setRating(local, stars: 3)
+        let r4 = await c.coordinator.sync()
+        XCTAssertNil(r4.error)
+        let rated = try await d.call("GET", "/brews/\(sid)", expect: 200)["review"]
+        XCTAssertEqual(rated?["rating_5"]?.intValue, 3)
+        XCTAssertEqual(rated?["notes"]?.stringValue, "diubah di desktop", "a star edit never touches the note")
+        print("E2E-EVIDENCE demonstration: bag 250000 -> \(bagNow["remaining_weight_mg"]?.intValue ?? -1), brews = \(items.count), consumption events = \(events), rating_5 5 -> 3, desktop note on phone = \(local.note)")
+    }
+
+    // MARK: Restore reconciliation, orchestrated by the host around a real backup and restore
+
+    func testRestoreR1_registerAndSync() async throws {
+        try XCTSkipIf(env["BEANLOG_E2E_PHASE"] != "R1" || stateDir == nil, "orchestrated phase R1")
+        base = stateDir!
+        let d = try await desktop()
+        let name = "Pemulihan \(run)"
+        let (_, desktopBag) = try await createDesktopCoffee(d, name: name, bagG: 250)
+        let c = try await signIn()
+        let r5 = await c.coordinator.sync()
+        XCTAssertNil(r5.error)
+        _ = try coffee(named: name, in: c)
+        let info: [String: Any] = ["coffee": name, "bag": desktopBag, "server": c.key.server, "account": c.key.accountID, "workspace": c.key.workspaceID]
+        try JSONSerialization.data(withJSONObject: info).write(to: stateDir!.appendingPathComponent("R1.json"))
+        base = nil
+    }
+
+    func testRestoreR2_brewAfterTheBackup() async throws {
+        try XCTSkipIf(env["BEANLOG_E2E_PHASE"] != "R2" || stateDir == nil, "orchestrated phase R2")
+        base = stateDir!
+        let info = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: stateDir!.appendingPathComponent("R1.json"))) as? [String: Any])
+        let c = try await signIn()
+        let r6 = await c.coordinator.sync()
+        XCTAssertNil(r6.error)
+        let name = info["coffee"] as! String
+        let kopi = try coffee(named: name, in: c)
+        let local = try c.writer.recordBrew(try templateDraft(coffee: kopi, bag: try bag(of: kopi.id, in: c), doseG: 20, note: "setelah cadangan"))
+        let r7 = await c.coordinator.sync()
+        XCTAssertNil(r7.error)
+        XCTAssertEqual(local.stateValue, .synced)
+        let d = try await desktop()
+        let bagNow = try await d.call("GET", "/bags/\(info["bag"] as! Int)", expect: 200)
+        XCTAssertEqual(bagNow["remaining_weight_mg"]?.intValue, 230_000)
+        var out = info
+        out["brew"] = local.id
+        try JSONSerialization.data(withJSONObject: out).write(to: stateDir!.appendingPathComponent("R2.json"))
+        base = nil
+    }
+
+    func testRestoreR3_afterTheServerWasRestored() async throws {
+        try XCTSkipIf(env["BEANLOG_E2E_PHASE"] != "R3" || stateDir == nil, "orchestrated phase R3")
+        base = stateDir!
+        let info = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: stateDir!.appendingPathComponent("R2.json"))) as? [String: Any])
+        let brewID = info["brew"] as! String
+        let bagID = info["bag"] as! Int
+        let d = try await desktop()
+        // The restored server has the older state: the bag is whole again, the brew is gone.
+        let restored = try await d.call("GET", "/bags/\(bagID)", expect: 200)
+        XCTAssertEqual(restored["remaining_weight_mg"]?.intValue, 250_000, "the backup predates the brew")
+        // The restore ended every session; the phone signs in again with the same account.
+        let c = try await signIn()
+        let report = await c.coordinator.sync()
+        XCTAssertNil(report.error)
+        XCTAssertTrue(report.rebootstrapped, "410: the server's history was replaced")
+        XCTAssertEqual(try c.coordinator.state().lastRebuildReason, "epoch_changed")
+        let local = try XCTUnwrap(try c.context.fetch(FetchDescriptor<BLLocalBrew>(predicate: #Predicate { $0.id == brewID })).first)
+        XCTAssertTrue(local.missingOnServer, "the brew it had acknowledged is no longer on the server")
+        XCTAssertEqual(report.missingFound, 1)
+        // Nothing is resent automatically.
+        _ = await c.coordinator.sync()
+        let untouched = try await d.call("GET", "/bags/\(bagID)", expect: 200)
+        XCTAssertEqual(untouched["remaining_weight_mg"]?.intValue, 250_000)
+        // The user resends it with its bag: one deduction, one brew, one event; repeated syncs add nothing.
+        let options = try c.writer.resendOptions(local)
+        XCTAssertTrue(options.withBag)
+        try c.writer.resendMissing(local, withoutBag: false)
+        let r8 = await c.coordinator.sync()
+        XCTAssertNil(r8.error)
+        let r9 = await c.coordinator.sync()
+        XCTAssertNil(r9.error)
+        XCTAssertEqual(local.stateValue, .synced)
+        XCTAssertFalse(local.missingOnServer)
+        let after = try await d.call("GET", "/bags/\(bagID)", expect: 200)
+        XCTAssertEqual(after["remaining_weight_mg"]?.intValue, 230_000)
+        let ev11 = try await consumptionEvents(d, bag: bagID)
+        XCTAssertEqual(ev11, 1)
+        let brews = try await d.call("GET", "/brews?limit=50", expect: 200)
+        guard case .array(let items)? = brews["items"] else { return XCTFail("brews") }
+        XCTAssertEqual(items.filter { $0["review"]?["notes"]?.stringValue == "setelah cadangan" }.count, 1, "one brew record for the resent brew")
+        print("E2E-EVIDENCE restore: backup predates brew, restored bag 250000, flagged missing, resent once by choice, bag now \(after["remaining_weight_mg"]?.intValue ?? -1), events = 1")
     }
 }

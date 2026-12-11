@@ -291,6 +291,16 @@ final class BLSyncCoordinator {
     private func reconcileLocal(id: String, entityType: String, tags: [String], note: String?, rating5: Int?,
                                 stockStatus: String? = nil) throws {
         guard let local = try first(BLLocalBrew.self, #Predicate { $0.id == id }) else { return }
+        // Nothing of ours is waiting to be sent and no conflict is open: the server's review
+        // (a desktop edit, say) is authoritative and becomes what the phone shows. With a
+        // queued edit the phone's text stays, and the compare-and-set decides later.
+        let pendingRaw = OperationState.pending.rawValue
+        let waiting = try context.fetchCount(FetchDescriptor<BLOperation>(predicate: #Predicate { $0.entityID == id && $0.state == pendingRaw })) > 0
+        if !waiting, !local.hasReviewConflict, local.stateValue != .pending {
+            local.tags = tags
+            local.note = note ?? ""
+            if try state().supportsRating5 { local.rating5 = rating5 ?? 0 }
+        }
         local.serverEntityType = entityType
         local.serverTags = tags
         local.serverNote = note

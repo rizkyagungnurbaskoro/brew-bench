@@ -114,8 +114,15 @@ Models (`iOS/BrewBench/BeanLog/BLModels.swift`):
 
 - One list of brews made here and brews from BeanLog (desktop, import); a brew appears once
   (local and server copies share the id; a resolution's brew is shown as its observation).
-- 1–5 stars stay on the device and are not converted to BeanLog's 1–10 enjoyment (BeanLog's
-  own score is shown as "Nilai BeanLog n/10"). Unrated is "Belum dinilai".
+- 1–5 stars are Brew Bench's own scale. With a server that lists the `review_rating_5`
+  feature (Phase 7E) they are sent as `rating_5` (in `complete_brew` and as a compare-and-set
+  `review_brew` edit, cleared with an explicit null) and appear on the desktop read-only; they
+  are never converted to or from BeanLog's 1–10 enjoyment (shown as "Nilai BeanLog n/10").
+  An older server never receives the field and the stars stay on the phone. Unrated is
+  "Belum dinilai".
+- A review the desktop edits later (note, tags, stars) replaces what the phone shows when
+  nothing of the phone's is queued and no conflict is open; with a queued edit the phone's
+  text stays and the compare-and-set decides.
 - Review edits (tags, note) are queued with a per-field compare-and-set base (the server's
   last known values, chained across queued edits). A concurrent desktop edit returns
   `conflict`: nothing is overwritten; the phone keeps its text and offers *Pakai catatan
@@ -134,10 +141,11 @@ Models (`iOS/BrewBench/BeanLog/BLModels.swift`):
 - Saved BeanLog recipe versions (from the desktop) can be brewed in the same timer; they stay
   recipe versions (`recipe_version_id`), never converted into templates. Unsupported methods
   or step kinds are not shown.
-- **Risk (legacy, unchanged):** in standalone/Vapor mode the app still adopts a newer
-  `engine.js` served by the configured Vapor server (`/v1/engine`, validated by a health
-  check, then executed in JavaScriptCore). Anyone controlling that server can change the
-  executable recipe logic. Phase 7E should sign engine bundles or remove the download.
+- **Phase 7E: no downloaded script runs, in any mode.** `EngineStore` only evaluates the
+  bundled `engine.js`; the Vapor `/v1/engine` download, the cache and `adopt` are gone. An
+  `engine.js` that an older build cached in Application Support is deleted at launch without
+  being read or run. The Vapor server still serves `/v1/engine`; no client uses it. To ship a
+  new recipe engine, release the app (and update BeanLog's template registry hash).
 
 ## 8. Migration plan (existing local history)
 
@@ -214,21 +222,44 @@ Accepted for Phase 7E (documented, not fixed): see below.
 
 ## 11. Limitations and Phase 7E
 
-- Stars are device-only; BeanLog has no mobile 1–5 field for brews (schema change needed).
 - Stock resolution happens on the desktop; the phone only explains and links.
 - No background sync (BGTaskScheduler) yet; sync runs while the app is open.
 - Equipment, recipes and coffees cannot be edited from the phone beyond registration and
   review edits; favourites and preferred recipes are not yet sent.
-- Legacy Vapor engine download remains (§7); no signed engine bundles.
 - Real-device connectivity (private network) and migration of real data are not done:
   they need the owner's decision (roadmap phases 5–6).
 - The localisation boundary (`L10n.BeanLog`) holds the new strings; legacy screens still use
   inline Indonesian literals.
-- After a server restore from backup (epoch rotation → 410), brews the server lost but this
-  phone already saw as applied are not re-sent automatically; a post-rebootstrap check that
-  re-queues them with their original op ids is needed.
 - A review conflict whose current value the server omits (oversized) cannot show BeanLog's
   text; "keep mine" may conflict again until resolved on the desktop.
 - Some server error details are shown as sent (English); map error codes to `L10n`.
 - Token expiry uses the device clock (skew → extra rotations, never reuse).
 - The outbox keeps finished operations (no pruning yet).
+
+## 12. Restore reconciliation (Phase 7E)
+
+A restored BeanLog answers every device `410 cursor_expired` with `reason: epoch_changed`
+(other reasons: `below_floor` after compaction, `ahead_of_server`). The phone bootstraps again
+and then compares what it had **acknowledged** with what the server now has:
+
+- brews (`BLLocalBrew`, kept for good) in state synced or needs-reconciliation whose id is not
+  in the new server state, and applied `register_coffee` / `register_bag` operations whose
+  entity is gone, are flagged *missing on server*. Nothing is resent automatically.
+- A banner (Jurnal and the BeanLog account card) opens the review sheet. Per brew: **resend
+  with its bag** (the server deducts once, or records a stock conflict), **resend without
+  stock** (when the stock was corrected by hand after the restore), or **keep on the phone
+  only**. Per registration: **register again** (same ids, same values, nothing invented) or
+  dismiss.
+- A resend carries the brew's own public id, so a brew the server does have answers
+  `already_exists` and never deducts twice; a flagged brew that reappears is un-flagged.
+- The restore also ends every session: sign in again with the same account and the same
+  workspace store resumes.
+
+## 13. Phase 7E acceptance harness
+
+`iOS/Tools/faultproxy.py PORT UPSTREAM_PORT` (loopback only) provides the offline switch and
+the "drop the next operations answer" fault used by `BeanLogLiveTests` and `BeanLogUITests`.
+The harness's "desktop" authenticates with a bearer token because production cookies are
+`Secure` and are not sent over loopback HTTP. Run only against disposable BeanLog instances
+with synthetic accounts. The restore test is three orchestrated phases (`R1`, `R2`, `R3`)
+around a real backup and restore of the instance's volume.
