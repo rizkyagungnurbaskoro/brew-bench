@@ -47,6 +47,7 @@ enum L10n {
         static func restoreBagStock(_ grams: String) -> String { "Stok bag di BeanLog sekarang: \(grams)" }
         static let restoreBagGone = "Bag ini tidak ada di BeanLog. Daftarkan ulang bag di bawah, atau kirim tanpa potong stok."
         static let restoreCoffeeGone = "Kopi ini tidak ada di BeanLog. Daftarkan ulang kopinya dulu di bawah (kalau dari HP ini), atau simpan di HP saja."
+        static let restoreDropped = "Grinder, brewer atau resep tersimpan seduhan ini tidak ada di BeanLog. Bagian itu dilewati saat dikirim ulang; yang lain tetap sama."
         static let restoreDependencyMissing = "Kopi atau bag seduhan ini belum ada di BeanLog."
         static let missingOnServer = "Tidak ditemukan di BeanLog"
         static let sessionEnded = "Sesi BeanLog berakhir. Data dan perubahan yang belum terkirim tetap aman di HP ini; masuk lagi dengan akun yang sama untuk melanjutkan."

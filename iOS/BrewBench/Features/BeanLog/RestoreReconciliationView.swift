@@ -109,6 +109,9 @@ struct BLMissingBrewCard: View {
                 Text(L10n.BeanLog.restoreBagGone).font(.nbSmall).foregroundStyle(NB.ink)
             }
             if options.coffeeMissing { Text(L10n.BeanLog.restoreCoffeeGone).font(.nbSmall).foregroundStyle(NB.ink) }
+            if !options.droppedReferences.isEmpty {
+                Text(L10n.BeanLog.restoreDropped).font(.nbSmall).foregroundStyle(NB.ink).accessibilityIdentifier("restore.dropped")
+            }
             VStack(alignment: .leading, spacing: NBSpace.xs) {
                 if local.bagID != nil {
                     Button { act { try $0.resendMissing(local, withoutBag: false) } } label: { Text(L10n.BeanLog.restoreResend).frame(maxWidth: .infinity) }
