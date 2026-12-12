@@ -1235,3 +1235,61 @@ final class Phase7ETests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: cached.path), "a downloaded engine is removed unread")
     }
 }
+
+// MARK: - Failed saves (Phase 7F: SwiftData rollback() is not trusted)
+
+/// `ModelContext.rollback()` leaves unsaved inserts visible on iOS 17 (a later save writes them)
+/// and never reverts edited properties on any OS. These tests look at what a *later* save stores,
+/// read through a fresh context, so they fail on any OS where a "failed" write comes back.
+@MainActor
+final class FailedSaveRegressionTests: XCTestCase {
+    private func stored<T: PersistentModel>(_ type: T.Type, in c: ModelContainer) throws -> Int {
+        try ModelContext(c).fetchCount(FetchDescriptor<T>())
+    }
+
+    func testAFailedBrewIsNeverWrittenByALaterSave() throws {
+        let (c, key) = try makeWorkspace()
+        var w = BLWriter(key: key, context: c.mainContext)
+        w.beforeSave = { throw SaveFailure() }
+        XCTAssertThrowsError(try w.recordBrew(draft(coffee: "coffee-1", bag: "bag-1")))
+        // Something else saves later (autosave, a sync, the next write): the failure must not return.
+        try c.mainContext.save()
+        XCTAssertEqual(try stored(BLLocalBrew.self, in: c), 0)
+        XCTAssertEqual(try stored(BLOperation.self, in: c), 0)
+        // The retry is the only brew: one brew, one operation, no duplicate id.
+        w.beforeSave = nil
+        XCTAssertNoThrow(try w.recordBrew(draft(coffee: "coffee-1", bag: "bag-1")))
+        try c.mainContext.save()
+        XCTAssertEqual(try stored(BLLocalBrew.self, in: c), 1)
+        XCTAssertEqual(try stored(BLOperation.self, in: c), 1)
+    }
+
+    func testAFailedCoffeeAndBagRegistrationLeavesNothingToDuplicate() throws {
+        let (c, key) = try makeWorkspace()
+        var w = BLWriter(key: key, context: c.mainContext)
+        w.beforeSave = { throw SaveFailure() }
+        XCTAssertThrowsError(try w.registerCoffee(name: "Kopi", roasterID: nil, newRoasterName: "Roaster", tastingNotes: [], bag: BLWriter.NewBag(weightG: 250, roastDate: nil)))
+        try c.mainContext.save()
+        XCTAssertEqual(try stored(BLCoffee.self, in: c), 0)
+        XCTAssertEqual(try stored(BLBag.self, in: c), 0)
+        XCTAssertEqual(try stored(BLRoaster.self, in: c), 0)
+        XCTAssertEqual(try stored(BLOperation.self, in: c), 0)
+    }
+
+    func testAFailedPageNeverStoresItsCursorLater() async throws {
+        let (c, key) = try makeWorkspace()
+        let api = StubSyncAPI()
+        api.pages[nil] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c1", "Satu")], next: "p1", more: true, bootstrap: true))]
+        api.pages["p1"] = [.success(try StubSyncAPI.page([StubSyncAPI.coffee("c2", "Dua")], next: "p2", more: false, bootstrap: true))]
+        let sync = BLSyncCoordinator(key: key, context: c.mainContext, api: api)
+        var calls = 0
+        sync.beforePageSave = { calls += 1; if calls == 2 { throw SaveFailure() } }
+        let r = await sync.sync()
+        XCTAssertNotNil(r.error)
+        // A later save must not store the cursor of a page that was never applied (it would be skipped).
+        try c.mainContext.save()
+        let fresh = ModelContext(c)
+        XCTAssertEqual(try fresh.fetch(FetchDescriptor<BLSyncState>()).first?.cursor, "p1")
+        XCTAssertEqual(try fresh.fetch(FetchDescriptor<BLCoffee>()).map(\.id), ["c1"])
+    }
+}

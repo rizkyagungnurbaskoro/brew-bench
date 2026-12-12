@@ -301,9 +301,8 @@ struct SaveBrewView: View {
         // Mode lokal: laporkan tersimpan hanya kalau benar-benar tersimpan di HP.
         context.insert(brew)
         do {
-            try context.save()
+            try context.saveOrDiscard()
         } catch {
-            context.rollback()
             saveError = L10n.BeanLog.saveFailed
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return

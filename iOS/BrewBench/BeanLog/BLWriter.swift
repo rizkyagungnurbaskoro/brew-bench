@@ -70,13 +70,7 @@ struct BLWriter {
     }
 
     func commit() throws {
-        do {
-            try beforeSave?()
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
-        }
+        try context.saveOrDiscard(beforeSave: beforeSave)
     }
 
     /// The registration operation that creates `entityID`, unless the server confirmed it.

@@ -155,6 +155,7 @@ final class BLSyncCoordinator {
     /// Applies one page and advances the cursor in a single save, or changes nothing.
     func apply(_ page: BLChangePage) throws {
         let st = try state()
+        let (cursor, rev, bootstrapping) = (st.cursor, st.serverRev, st.bootstrapping)
         do {
             for change in page.changes { try applyChange(change) }
             st.cursor = page.nextCursor
@@ -163,7 +164,11 @@ final class BLSyncCoordinator {
             try beforePageSave?()
             try context.save()
         } catch {
-            context.rollback()
+            // `rollback()` neither removes the inserts (iOS 17) nor restores edits (every OS): a
+            // later save would store the cursor of a page that was never applied and skip it.
+            let pending = context.insertedModelsArray
+            st.cursor = cursor; st.serverRev = rev; st.bootstrapping = bootstrapping
+            context.discardFailedInserts(pending)
             throw error
         }
     }
@@ -171,6 +176,8 @@ final class BLSyncCoordinator {
     /// Forget every cached server entity (never local brews, pending registrations or the
     /// outbox) and bootstrap again from the start.
     func resetServerCache() throws {
+        let saved = try state()
+        let (cursor, bootstrapping, check, count) = (saved.cursor, saved.bootstrapping, saved.needsFullCheck, saved.rebootstrapCount)
         do {
             try context.delete(model: BLServerBrew.self)
             try context.delete(model: BLEquipment.self)
@@ -187,7 +194,10 @@ final class BLSyncCoordinator {
             st.rebootstrapCount += 1
             try context.save()
         } catch {
-            context.rollback()
+            let pending = context.insertedModelsArray
+            saved.cursor = cursor; saved.bootstrapping = bootstrapping
+            saved.needsFullCheck = check; saved.rebootstrapCount = count
+            context.discardFailedInserts(pending)
             throw error
         }
     }
