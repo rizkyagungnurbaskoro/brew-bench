@@ -62,6 +62,9 @@ struct SaveBrewView: View {
     @State private var grinderID: UUID?
     @State private var dripperID: UUID?
     @State private var yieldG = 0
+    /// Filter brew duration to record; 0 = not recorded (see BrewDuration).
+    @State private var brewSeconds = 0
+    @State private var brewSecondsSeeded = false
     @State private var shotSeconds = 0
     @State private var saved: Brew?
     @State private var explainer: ExplainerTopic?
@@ -99,6 +102,7 @@ struct SaveBrewView: View {
         .onAppear {
             if yieldG == 0 { yieldG = Int((draft.dose * draft.ratio).rounded()) }
             if shotSeconds == 0 { shotSeconds = draft.seconds }
+            if !brewSecondsSeeded { brewSeconds = BrewDuration.suggested(elapsedSeconds: draft.seconds); brewSecondsSeeded = true }
             if actualDoseG == 0 { actualDoseG = draft.connected?.doseMg.map { Double($0) / 1000 } ?? draft.dose }
             if coffeeID == nil { coffeeID = draft.connected?.coffeeID; bagID = draft.connected?.bagID }
         }
@@ -152,6 +156,9 @@ struct SaveBrewView: View {
                 NBStepperRow(title: "Hasil di cangkir (g), target \(Int((draft.dose * draft.ratio).rounded())) g", value: $yieldG, range: 5...120)
                 NBStepperRow(title: "Waktu shot (detik)", value: $shotSeconds, range: 0...120)
             }
+        } else {
+            NBStepperRow(title: "Waktu seduh (detik)", value: $brewSeconds, range: 0...1800,
+                         hint: brewSeconds == 0 ? "0 = waktu tidak dicatat" : nil)
         }
 
         if let ctx = draft.connected {
@@ -286,7 +293,7 @@ struct SaveBrewView: View {
         let espresso = method == .espresso
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let brew = Brew(recipeID: draft.recipeID, recipeName: draft.recipeName, dose: draft.dose, roast: draft.roast.rawValue,
-                        ratio: draft.ratio, clicks: draft.clicks, seconds: espresso ? shotSeconds : draft.seconds,
+                        ratio: draft.ratio, clicks: draft.clicks, seconds: espresso ? shotSeconds : brewSeconds,
                         beanID: draft.beanID, beanName: draft.beanName, rating: rating, tags: tags, note: trimmed)
         if let g = gear.first(where: { $0.id == grinderID }) { brew.grinderID = g.id; brew.grinderName = g.displayName }
         if let d = gear.first(where: { $0.id == dripperID }) { brew.dripperID = d.id; brew.dripperName = d.displayName }
@@ -338,7 +345,7 @@ struct SaveBrewView: View {
             recipeKind: ctx.recipeKind, templateID: ctx.recipeKind == "template" ? draft.recipeID : nil, recipeName: draft.recipeName,
             recipeVersionID: ctx.recipeVersionID, engineVersion: ctx.engineVersion, templateRun: ctx.templateRun, method: ctx.method,
             brewedAt: Date(), doseMg: doseMg, ratio: ratio, clicks: ctx.recipeKind == "saved" ? 0 : draft.clicks,
-            seconds: espresso ? shotSeconds : draft.seconds, waterTempC: draft.tempC.flatMap { $0 > 0 ? Int($0.rounded()) : nil },
+            seconds: espresso ? shotSeconds : brewSeconds, waterTempC: draft.tempC.flatMap { $0 > 0 ? Int($0.rounded()) : nil },
             waterMg: waterMg, grinderID: grinder?.id, grinderName: grinder?.name, brewerID: brewer?.id, brewerName: brewer?.name,
             rating5: rating, tags: tags, note: note)
         do {
