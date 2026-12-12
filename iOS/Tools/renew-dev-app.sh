@@ -6,10 +6,10 @@
 # which keeps its data and Keychain items. This script never uninstalls anything and refuses to
 # build any other bundle id. Needs: phone unlocked, cable connected, Developer Mode on.
 #   DEVICE=<udid-or-name>   choose a phone when more than one is connected
-#   DEVELOPMENT_TEAM=<id>   default P2A2U3QL3D
+#   DEVELOPMENT_TEAM=<id>   required: your Apple team id (Xcode > Settings > Accounts)
 set -eu
 BUNDLE=com.kiigung.brewbench.dev
-TEAM=${DEVELOPMENT_TEAM:-P2A2U3QL3D}
+TEAM=${DEVELOPMENT_TEAM:?set DEVELOPMENT_TEAM to your Apple team id}
 HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(dirname "$HERE")
 DD=${BB_DEV_BUILD_DIR:-$HOME/Library/Caches/brewbench-dev-build}
