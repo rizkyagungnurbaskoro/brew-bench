@@ -9,6 +9,8 @@ struct BeanLogAccountCard: View {
     @Environment(\.modelContext) private var legacyContext
 
     @State private var server = ""
+    /// A beta build always signs in to its own server, whatever the field holds.
+    private var effectiveServer: String { BetaConfig.server() ?? server }
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
@@ -61,10 +63,15 @@ struct BeanLogAccountCard: View {
     private var signInForm: some View {
         VStack(alignment: .leading, spacing: NBSpace.s) {
             Text(L10n.BeanLog.connectHint).font(.nbSmall).foregroundStyle(NB.ink)
-            TextField(L10n.BeanLog.serverField, text: $server)
-                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                .nbField(NB.surface)
-                .accessibilityIdentifier("beanlog.server")
+            if let fixed = BetaConfig.server() {
+                Text("\(L10n.BeanLog.server): \(fixed)").font(.nbMonoSmall).foregroundStyle(NB.ink)
+                    .accessibilityIdentifier("beanlog.server.fixed")
+            } else {
+                TextField(L10n.BeanLog.serverField, text: $server)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .nbField(NB.surface)
+                    .accessibilityIdentifier("beanlog.server")
+            }
             TextField(L10n.BeanLog.email, text: $email)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                 .textContentType(.username)
@@ -80,7 +87,7 @@ struct BeanLogAccountCard: View {
                 Label(busy ? L10n.BeanLog.signingIn : L10n.BeanLog.signIn, systemImage: "arrow.right.circle.fill").frame(maxWidth: .infinity)
             }
             .buttonStyle(NBButtonStyle(fill: NB.lime))
-            .disabled(busy || server.isEmpty || email.isEmpty || password.isEmpty)
+            .disabled(busy || effectiveServer.isEmpty || email.isEmpty || password.isEmpty)
             .accessibilityIdentifier("beanlog.signIn")
         }
     }
@@ -156,7 +163,7 @@ struct BeanLogAccountCard: View {
         error = nil
         defer { busy = false }
         do {
-            try await beanlog.signIn(server: server, email: email, password: password)
+            try await beanlog.signIn(server: effectiveServer, email: email, password: password)
             password = ""
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

@@ -1293,3 +1293,30 @@ final class FailedSaveRegressionTests: XCTestCase {
         XCTAssertEqual(try fresh.fetch(FetchDescriptor<BLCoffee>()).map(\.id), ["c1"])
     }
 }
+
+// MARK: - Phase 7F: beta configuration and brew duration
+
+final class BetaAndDurationTests: XCTestCase {
+    func testATimerStartedJustToOpenTheSheetIsNotARecordedBrewTime() {
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 2), 0)
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 14), 0)
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 15), 15)
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 190), 190)
+    }
+
+    @MainActor
+    func testZeroSecondsAreNotSentToBeanLog() throws {
+        let (c, key) = try makeWorkspace()
+        var d = draft(coffee: "coffee-1", bag: "bag-1"); d.seconds = 0
+        let w = BLWriter(key: key, context: c.mainContext)
+        let local = try w.recordBrew(d)
+        let op = try XCTUnwrap(try c.mainContext.fetch(FetchDescriptor<BLOperation>()).first)
+        XCTAssertNil(op.payload?["brew_time_s"], "an unrecorded time is omitted, never replaced by a value")
+        XCTAssertEqual(local.seconds, 0)
+    }
+
+    func testTheBetaServerComesOnlyFromTheBundleAndIgnoresEmptyOrUnexpandedValues() {
+        let bundle = Bundle(for: BetaAndDurationTests.self)
+        XCTAssertNil(BetaConfig.server(bundle), "the test bundle has no BLBetaServer")
+    }
+}

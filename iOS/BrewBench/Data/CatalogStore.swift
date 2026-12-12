@@ -181,7 +181,7 @@ final class CatalogService: ObservableObject {
     /// Ambil versi katalog; kalau lebih baru dari yang tersimpan, unduh semua gear (berhalaman).
     /// Gagal jaringan tidak menghapus apa pun: seed dan cache terakhir tetap dipakai.
     func refresh() async {
-        guard let app, let context, !isRefreshing else { return }
+        guard !BetaConfig.isBeta, let app, let context, !isRefreshing else { return }   // no local-server calls in a beta build
         isRefreshing = true
         defer { isRefreshing = false }
         let client = APIClient(baseURL: app.serverURL, token: app.token)

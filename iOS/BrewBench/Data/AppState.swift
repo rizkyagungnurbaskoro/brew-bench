@@ -103,8 +103,8 @@ final class AppState: ObservableObject {
         self.espRatio = (1...3.5).contains(er) ? er : nil
         self.todayBeanID = d.string(forKey: "todayBean")
         self.filter = RecipeFilter(rawValue: d.string(forKey: "filter") ?? "") ?? .all
-        self.displayName = d.string(forKey: "displayName") ?? "Kiigung"
-        self.serverURL = d.string(forKey: "serverURL") ?? "http://localhost:8080"
+        self.displayName = d.string(forKey: "displayName") ?? (BetaConfig.isBeta ? "" : "Kiigung")
+        self.serverURL = d.string(forKey: "serverURL") ?? (BetaConfig.isBeta ? "" : "http://localhost:8080")
         self.userEmail = d.string(forKey: "userEmail")
         self.lastSync = d.object(forKey: "lastSync") as? Date
         self.token = Keychain.get("token")

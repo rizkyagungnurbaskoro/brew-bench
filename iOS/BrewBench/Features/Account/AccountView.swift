@@ -39,22 +39,26 @@ struct AccountView: View {
 
                 BeanLogAccountCard()
 
-                NBCard(fill: NB.blue) {
-                    NBSectionHeader(title: "Alamat server", systemName: "server.rack", fill: NB.surface, compact: true)
-                    TextField("http://192.168.1.10:8080", text: $app.serverURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .nbField(NB.surface)
-                    Text("Data tetap tersimpan di HP walau server mati. Server hanya dipakai untuk sinkron antar perangkat.")
-                        .font(.nbSmall).foregroundStyle(NB.ink)
-                }
+                // The old local-server sync is not part of a beta build (fixed BeanLog server only).
+                if !BetaConfig.isBeta {
+                    NBCard(fill: NB.blue) {
+                        NBSectionHeader(title: "Alamat server", systemName: "server.rack", fill: NB.surface, compact: true)
+                        TextField("http://192.168.1.10:8080", text: $app.serverURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .nbField(NB.surface)
+                        Text("Data tetap tersimpan di HP walau server mati. Server hanya dipakai untuk sinkron antar perangkat.")
+                            .font(.nbSmall).foregroundStyle(NB.ink)
+                    }
 
-                if app.isLoggedIn { loggedIn } else { loggedOut }
+                    if app.isLoggedIn { loggedIn } else { loggedOut }
 
-                if let error {
-                    Label(error, systemImage: "exclamationmark.triangle.fill").font(.nbBody).foregroundStyle(NB.ink)
-                        .nbInset(NB.pink)
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").font(.nbBody).foregroundStyle(NB.ink)
+                            .nbInset(NB.pink)
+                    }
+
                 }
 
                 NBCard {
