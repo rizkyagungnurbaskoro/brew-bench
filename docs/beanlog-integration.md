@@ -284,7 +284,9 @@ hermetic suite (141 tests, 14 live/UI skipped) passes on the iOS 18.2 and 26.3 s
 iOS 17.4 simulator two tests fail (`testFailedSaveLeavesNothingBehind`,
 `testPersistenceFailureNeitherAppliesPageNorAdvancesCursor`): after an injected save failure
 `ModelContext.rollback()` leaves the unsaved inserts visible there. The deployment target is
-iOS 17.0, so treat iOS 17.x as unverified for failed-save recovery.
+iOS 17.0, so treat iOS 17.x as unverified for failed-save recovery. **Phase 7F blocker** (owner decision
+2026-12-12): the target stays at 17.0, the tests are not skipped, and the cause is fixed (or a minimum OS
+chosen with evidence) before feature work.
 
 ### 14.2 Renewing the dev build (Personal Team, 7 days)
 
