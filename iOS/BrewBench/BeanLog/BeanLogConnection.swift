@@ -186,17 +186,19 @@ final class BeanLogConnection: ObservableObject {
         pendingSync?.cancel()
         stopMonitoring()
         let key = ws.key
+        // Forget the account everywhere first, so the screen that re-renders when `workspace`
+        // becomes nil no longer lists it under "Tersimpan di HP ini".
+        await ws.session?.signOutLocally()
+        credentials.delete(key)
+        registry.forget(key)
+        registry.active = nil
         workspace = nil
         isSyncing = false
         sessionEnded = false
         statusText = nil
         pendingCount = 0
         missingCount = 0
-        await ws.session?.signOutLocally()
-        credentials.delete(key)
         try? WorkspaceDirectory.delete(key, base: storeBase)
-        registry.forget(key)
-        registry.active = nil
         BrewSessionStore.clear()
     }
 
