@@ -52,8 +52,11 @@ final class BeanLogConnection: ObservableObject {
     /// Restore reconciliation: acknowledged items the server no longer has (Phase 7E).
     @Published private(set) var missingCount = 0
     @Published private(set) var lastSyncAt: Date?
-    /// Network path state (NWPathMonitor); true until the monitor says otherwise.
+    /// Offline as the user should see it: the network path is down, or the last sync could not
+    /// reach the server (airplane mode, server down). True until one of them says otherwise.
     @Published private(set) var isOnline = true
+    private var pathSatisfied = true { didSet { isOnline = pathSatisfied && serverReachable } }
+    private var serverReachable = true { didSet { isOnline = pathSatisfied && serverReachable } }
     /// Bumped after every sync so views re-read the store.
     @Published private(set) var revision = 0
 
@@ -239,10 +242,18 @@ final class BeanLogConnection: ObservableObject {
         // The user may have switched accounts meanwhile: that report is not about this UI.
         guard workspace?.key == ws.key else { return }
         isSyncing = false
+        serverReachable = !(report.error.map(isNetworkFailure) ?? false)
         if case .sessionEnded? = report.error { handleSessionEnded(for: ws.key) }
         else if let e = report.error { statusText = e.isTransient ? L10n.BeanLog.offline : e.errorDescription }
         else { statusText = nil }
         refreshCounts()
+    }
+
+    /// Transport-level failure (no answer), as opposed to a server that answered "slow down".
+    private func isNetworkFailure(_ e: BLError) -> Bool {
+        if case .network = e { return true }
+        if case .unavailable = e { return true }
+        return false
     }
 
     /// The server stores Brew Bench stars (`review_rating_5`); otherwise they stay on the phone.
@@ -278,7 +289,7 @@ final class BeanLogConnection: ObservableObject {
         m.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             Task { @MainActor in
-                self?.isOnline = online
+                self?.pathSatisfied = online
                 if online { self?.scheduleSync(after: 1) }
             }
         }
@@ -303,6 +314,7 @@ final class BeanLogConnection: ObservableObject {
     /// Isolated simulator testing only: forget every BeanLog workspace, token and store.
     /// Never touches the legacy Brew Bench store.
     private func resetForTesting() {
+        BrewSessionStore.clear()
         for r in registry.known {
             credentials.delete(r.key)
             try? WorkspaceDirectory.delete(r.key, base: storeBase)

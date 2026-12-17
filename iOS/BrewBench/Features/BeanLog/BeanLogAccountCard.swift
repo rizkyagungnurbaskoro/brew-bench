@@ -155,12 +155,15 @@ struct BeanLogAccountCard: View {
                 VStack(alignment: .leading, spacing: NBSpace.s) {
                     TextField(L10n.BeanLog.email, text: $email).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .nbField(NB.surface)
+                        .accessibilityIdentifier("beanlog.email")
                     SecureField(L10n.BeanLog.password, text: $password).nbField(NB.surface)
+                        .accessibilityIdentifier("beanlog.password")
                     Button { server = ws.key.server; Task { await signIn() } } label: {
                         Label(L10n.BeanLog.signIn, systemImage: "arrow.right.circle.fill").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(NBButtonStyle(fill: NB.lime))
                     .disabled(busy || email.isEmpty || password.isEmpty)
+                    .accessibilityIdentifier("beanlog.signIn")
                 }
             }
             HStack(spacing: NBSpace.s) {

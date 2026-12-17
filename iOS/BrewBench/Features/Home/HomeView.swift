@@ -91,12 +91,16 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: NBSpace.xxs) {
                 NBKicker(text: Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
                     .padding(.bottom, NBSpace.xs)
-                Text("\(greeting),")
+                // A beta install has no name yet: greet without a blank highlighted slot.
+                let name = app.displayName.trimmingCharacters(in: .whitespaces)
+                Text(name.isEmpty ? "\(greeting)." : "\(greeting),")
                     .font(.nbTitle)
-                Text("\(app.displayName).")
-                    .font(.nbTitle)
-                    .padding(.horizontal, NBSpace.xxs)
-                    .background(alignment: .bottom) { NB.lime.frame(height: 10).offset(y: -5) }
+                if !name.isEmpty {
+                    Text("\(name).")
+                        .font(.nbTitle)
+                        .padding(.horizontal, NBSpace.xxs)
+                        .background(alignment: .bottom) { NB.lime.frame(height: 10).offset(y: -5) }
+                }
             }
             .foregroundStyle(NB.ink)
             Spacer(minLength: 0)

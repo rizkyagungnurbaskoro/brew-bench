@@ -4,12 +4,17 @@
   /__proxy/drop_ops?n=N       forward the next N POST /api/v1/sync/operations to the server,
                               then drop the answer (the server applied it; the client never hears)
   /__proxy/stats              JSON counters
+  /__proxy/hook?name=NAME     run the host script named by the environment variable BB_PROXY_HOOK_<NAME>
+                              (for example a backup or a restore of a disposable test instance); the app
+                              under test can then drive a whole restore. Nothing runs unless the variable is set.
 Listens on 127.0.0.1 only. Never logs headers or bodies (tokens stay out of logs).
 """
 import http.client
 import http.server
 import json
 import sys
+import os
+import subprocess
 import threading
 from urllib.parse import urlparse, parse_qs
 
@@ -33,6 +38,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state["offline"] = q.get("on", ["1"])[0] == "1"
             elif u.path == "/__proxy/drop_ops":
                 state["drop_ops"] = int(q.get("n", ["1"])[0])
+            elif u.path == "/__proxy/hook":
+                name = "".join(c for c in q.get("name", [""])[0] if c.isalnum()).upper()
+                script = os.environ.get("BB_PROXY_HOOK_" + name)
+                if not name or not script:
+                    state["hook"] = {"name": name, "ran": False}
+                else:
+                    try:
+                        rc = subprocess.run([script], timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+                    except Exception:
+                        rc = -1
+                    state["hook"] = {"name": name, "ran": True, "rc": rc}
             body = json.dumps(state).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

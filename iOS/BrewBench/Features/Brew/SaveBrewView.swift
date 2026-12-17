@@ -173,6 +173,7 @@ struct SaveBrewView: View {
             TextField("Apa yang lo rasain?", text: $note, axis: .vertical)
                 .lineLimit(2...5)
                 .nbField(NB.surface)
+                .accessibilityIdentifier("save.note")
         }
 
     }

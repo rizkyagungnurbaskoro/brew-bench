@@ -66,6 +66,7 @@ private struct BetaSheet<Content: View>: View {
             }
             .nbSheetPage()
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(NB.bg.ignoresSafeArea())
         .nbTypeCap()
     }
