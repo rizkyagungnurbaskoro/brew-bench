@@ -79,6 +79,9 @@ enum L10n {
         static let passwordHasEmail = "Password tidak boleh memuat email."
         static let accountDisabled = "Akun ini dinonaktifkan. Hubungi pengelola beta."
         static let recoveryInvalid = "Kode pemulihan tidak valid, sudah dipakai, atau kedaluwarsa. Minta kode baru ke pengelola beta."
+        static let quickAccessConnected = "Kopi dan bag dari BeanLog dipilih di tab Beans."
+        static let exportBusy = "Server sedang menyiapkan ekspor lain. Tunggu sebentar lalu coba lagi."
+        static let exportTooLarge = "Datamu terlalu besar untuk satu file ekspor. Hubungi pengelola beta."
         static let notFoundHere = "Data ini tidak ditemukan di BeanLog."
         /// Localized wording for a server answer, by machine code first, then by status. Never the server text.
         static func message(status: Int, code: String?) -> String {
@@ -90,6 +93,8 @@ enum L10n {
             case "password_contains_email": return passwordHasEmail
             case "recovery_invalid": return recoveryInvalid
             case "account_disabled": return accountDisabled
+            case "export_busy": return exportBusy
+            case "export_too_large": return exportTooLarge
             case "too_many_attempts", "feedback_limit": return throttled
             default: break
             }

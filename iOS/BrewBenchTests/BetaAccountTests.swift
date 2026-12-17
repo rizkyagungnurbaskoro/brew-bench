@@ -165,6 +165,41 @@ final class BetaAccountTests: XCTestCase {
         catch { XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.passwordTooShort) }
     }
 
+    // MARK: Export errors and late writes (final contract)
+
+    func testExportBusyAndTooLargeHaveActionableLocalizedMessages() async throws {
+        let r = try rig()
+        try await r.connection.signIn(server: server, email: "acc-a@example.test", password: "correct horse battery")
+        let api = try XCTUnwrap(r.connection.workspace?.api as? BLAPI)
+
+        r.transport.handler = { _ in (503, Data(#"{"detail":"Too many exports running","code":"export_busy"}"#.utf8)) }
+        do { _ = try await api.exportAccount(); XCTFail() }
+        catch {
+            XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.exportBusy)
+            XCTAssertNotEqual(error as? BLError, BLError.unavailable(retryAfter: nil), "export_busy is not 'offline'")
+        }
+        r.transport.handler = { _ in (413, Data(#"{"detail":"Export too large","code":"export_too_large"}"#.utf8)) }
+        do { _ = try await api.exportAccount(); XCTFail() }
+        catch { XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.exportTooLarge) }
+        r.transport.handler = { _ in (429, Data(#"{"detail":"x","code":"too_many_attempts"}"#.utf8)) }
+        do { _ = try await api.exportAccount(); XCTFail() }
+        catch { XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.throttled) }
+        // Other 503s still mean "unreachable / busy" for sync.
+        XCTAssertEqual(BLError.unavailable(retryAfter: 3).errorDescription, L10n.BeanLog.offline)
+    }
+
+    func testSessionInvalidDuringDeletionEndsTheSessionAndKeepsLocalData() async throws {
+        let r = try rig()
+        try await r.connection.signIn(server: server, email: "acc-a@example.test", password: "correct horse battery")
+        let key = try XCTUnwrap(r.connection.workspace?.key)
+        deleteAnswer = (401, Data(#"{"detail":"Session is not valid.","code":"session_invalid"}"#.utf8))
+        do { try await r.connection.deleteAccount(password: "correct horse battery"); XCTFail() }
+        catch { XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.sessionEnded) }
+        // Nothing was confirmed deleted, so the phone's store and its queue stay.
+        XCTAssertEqual(storeDirs(r.base), [key.directoryName])
+        XCTAssertEqual(r.registry.known.count, 1)
+    }
+
     // MARK: Wording
 
     func testUserFacingErrorsNeverShowServerDetailOrCodes() {

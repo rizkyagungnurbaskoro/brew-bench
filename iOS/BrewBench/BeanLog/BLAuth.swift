@@ -112,7 +112,9 @@ enum BLHTTP {
         let body = errorBody(data)
         switch r.statusCode {
         case 410: return .cursorExpired(reason: body?.reason)
+        case 413 where body?.code == "export_too_large": return .http(status: 413, code: body?.code, detail: nil)
         case 413: return .tooLarge
+        case 503 where body?.code == "export_busy": return .http(status: 503, code: body?.code, detail: nil)
         case 429: return .throttled(retryAfter: retryAfter(r))
         case 503: return .unavailable(retryAfter: retryAfter(r))
         case 400 where body?.code == "cursor_invalid": return .cursorInvalid

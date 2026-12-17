@@ -593,6 +593,9 @@ final class BetaAcceptanceUITests: XCTestCase {
         app.buttons["delete.confirm.yes"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["delete.error"].waitForExistence(timeout: 15), "wrong password refused")
         XCTAssertTrue(element(app, containing: "Password salah").exists)
+        // The typed password is still there as dots (not a blank field).
+        XCTAssertFalse((pw.value as? String ?? "").isEmpty, "password field keeps its dots")
+        XCTAssertNotEqual(pw.value as? String, "Password akun", "not showing the placeholder")
         shot(app, "d02-wrong-password")
         // Right password: account and local data are gone.
         pw.tap(); pw.press(forDuration: 1.0)

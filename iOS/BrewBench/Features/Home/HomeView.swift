@@ -183,7 +183,7 @@ struct HomeView: View {
             if beans.isEmpty {
                 HStack(spacing: NBSpace.s) {
                     NBArt(.bean).frame(width: 44, height: 44)
-                    Text("Belum ada bean. Tambah di tab Beans.").font(.nbBody).foregroundStyle(NB.ink)
+                    Text(beanlog.isConnected ? L10n.BeanLog.quickAccessConnected : "Belum ada bean. Tambah di tab Beans.").font(.nbBody).foregroundStyle(NB.ink)
                 }
             } else {
                 NBLabel("Bean hari ini")
