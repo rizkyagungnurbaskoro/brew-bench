@@ -22,6 +22,15 @@ struct RootView: View {
         .fullScreenCover(item: $router.espressoLab) { EspressoLabView(recipeID: $0.recipeID) }
     }
 
+    /// A brew that was running when the app was terminated (crash, swipe-away, reboot) comes back
+    /// with its real elapsed time. Only for the account that started it.
+    private func resumeInterruptedBrew() {
+        guard router.activeBrew == nil, ScreenshotRoute.screen == nil,
+              let saved = BrewSessionStore.load(workspace: beanlog.workspace?.key.directoryName) else { return }
+        router.activeBrew = ActiveBrew(recipeID: saved.recipeID, highlight: saved.highlight,
+                                       savedVersionID: saved.savedVersionID, resume: saved.state)
+    }
+
     private var tabs: some View {
         TabView(selection: $router.tab) {
             HomeView()
@@ -51,6 +60,7 @@ struct RootView: View {
             if ScreenshotRoute.is(.gear, .onboarding) || (!gearStore.gear.onboarded && !screenshotOther) { showGearSetup = true }
         }
         .task {
+            resumeInterruptedBrew()
             SeedData.seedBeansIfNeeded(context)
             ScreenshotRoute.apply(router: router, context: context, app: app)
             sync.attach(context: context, app: app)

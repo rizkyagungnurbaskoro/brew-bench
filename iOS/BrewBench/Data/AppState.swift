@@ -12,6 +12,8 @@ struct ActiveBrew: Identifiable, Hashable {
     var highlight: String?
     /// Resep tersimpan BeanLog (id versi), bukan template adaptif. Hanya di mode BeanLog.
     var savedVersionID: String? = nil
+    /// Interrupted session to continue (after the app was terminated).
+    var resume: BrewSessionState? = nil
 }
 
 enum RecipeFilter: String, CaseIterable {

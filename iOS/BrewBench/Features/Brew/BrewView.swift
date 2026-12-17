@@ -28,7 +28,7 @@ struct BrewLauncher: View {
                      clicks: DialInApply.clicksNow(model, app: app), roast: app.roast, beanID: bean?.id,
                      beanName: connected?.coffeeName ?? bean?.name ?? "",
                      adjustment: adjust, tempC: DialInApply.tempNow(model, app: app) + adjust.tempDeltaC,
-                     highlight: active.highlight, connected: connected) { router.activeBrew = nil }
+                     highlight: active.highlight, connected: connected, active: active) { router.activeBrew = nil }
                 .onAppear { app.lastRecipeID = recipe.id }
         } else {
             notFound
@@ -42,7 +42,7 @@ struct BrewLauncher: View {
             let doseG = max(1, Int((Double(saved.version.doseMg) / 1000).rounded()))
             BrewView(model: model, recipe: recipe, steps: model.steps, dose: doseG, ratio: recipe.baseRatio, clicks: 0,
                      roast: app.roast, beanID: nil, beanName: saved.context.coffeeName ?? "", adjustment: .init(),
-                     tempC: saved.version.waterTempC ?? 0, highlight: nil, connected: saved.context) { router.activeBrew = nil }
+                     tempC: saved.version.waterTempC ?? 0, highlight: nil, connected: saved.context, active: active) { router.activeBrew = nil }
         } else {
             notFound
         }
@@ -51,7 +51,7 @@ struct BrewLauncher: View {
     private var notFound: some View {
         VStack(spacing: NBSpace.m) {
             Text("Resep tidak ditemukan").font(.nbH2)
-            Button { router.activeBrew = nil } label: { Label("Tutup", systemImage: "xmark") }.buttonStyle(.nb)
+            Button { BrewSessionStore.clear(); router.activeBrew = nil } label: { Label("Tutup", systemImage: "xmark") }.buttonStyle(.nb)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(NB.bg.ignoresSafeArea())
@@ -75,10 +75,14 @@ struct BrewView: View {
     let tempC: Int
     let highlight: String?
     var connected: ConnectedBrewContext? = nil
+    /// The launch request, kept on disk while the timer is in use so a terminated app can resume.
+    var active: ActiveBrew? = nil
     let onClose: () -> Void
 
     @EnvironmentObject private var gearStore: GearStore
     @EnvironmentObject private var engineStore: EngineStore
+    @EnvironmentObject private var beanlog: BeanLogConnection
+    @Environment(\.scenePhase) private var phase
     @StateObject private var session: BrewSession
     @State private var showSave = false
     /// Layar pendek (iPhone SE): sembunyikan info sekunder supaya target dan langkah berikutnya tetap terlihat.
@@ -87,7 +91,8 @@ struct BrewView: View {
 
     init(model: BrewModel, recipe: RecipeSummary, steps: [Step], dose: Int, ratio: Double, clicks: Int, roast: Roast,
          beanID: UUID?, beanName: String, adjustment: BeanRules.Adjustment, tempC: Int, highlight: String?,
-         connected: ConnectedBrewContext? = nil, onClose: @escaping () -> Void) {
+         connected: ConnectedBrewContext? = nil, active: ActiveBrew? = nil, onClose: @escaping () -> Void) {
+        self.active = active
         self.model = model
         self.recipe = recipe
         self.dose = dose
@@ -101,7 +106,9 @@ struct BrewView: View {
         self.highlight = highlight
         self.connected = connected
         self.onClose = onClose
-        _session = StateObject(wrappedValue: BrewSession(steps: steps))
+        let session = BrewSession(steps: steps)
+        if let resume = active?.resume { session.restore(resume) }
+        _session = StateObject(wrappedValue: session)
     }
 
     private var steps: [Step] { session.timeline.steps }
@@ -179,12 +186,19 @@ struct BrewView: View {
         })
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .onReceive(ticker) { now in session.tick(now: now) }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onChange(of: phase) { _, new in
+            // Back from the background or a locked screen: show the real elapsed time at once.
+            if new == .active { session.tick() }
+        }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            session.onStateChange = { persist($0) }
+        }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $showSave) {
             SaveBrewView(draft: draft) { _ in
                 showSave = false
-                onClose()
+                finish()
             }
         }
     }
@@ -443,8 +457,22 @@ struct BrewView: View {
             session.pause()
             showSave = true
         } else {
-            onClose()
+            finish()
         }
+    }
+
+    /// The brew is over (saved, skipped or never started): nothing is left to resume.
+    private func finish() {
+        BrewSessionStore.clear()
+        onClose()
+    }
+
+    private func persist(_ state: BrewSessionState) {
+        guard let active else { return }
+        guard state.started else { BrewSessionStore.clear(); return }
+        BrewSessionStore.save(PersistedBrew(recipeID: active.recipeID, savedVersionID: active.savedVersionID,
+                                            highlight: active.highlight, workspace: beanlog.workspace?.key.directoryName,
+                                            savedAt: Date(), state: state))
     }
 }
 
