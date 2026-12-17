@@ -10,11 +10,11 @@ team ids or credentials belong in this file.
 | Item | Evidence |
 |---|---|
 | Release compiles | `xcodebuild -configuration Release -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build` succeeds |
-| Archive | Unsigned archive attempt: see section 6 (result recorded by the engineer who ran it) |
+| Archive | `xcodebuild archive -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO` printed ARCHIVE SUCCEEDED (section 6) |
 | Version numbers | `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` build settings reach `CFBundleShortVersionString` / `CFBundleVersion` |
 | Export compliance | `ITSAppUsesNonExemptEncryption = false` (the app uses only HTTPS and the system Keychain) |
 | ATS | Release Info.plist has **no** `NSAppTransportSecurity` key (HTTPS only). The loopback http exception is added by a Debug-only build phase |
-| Privacy manifest | `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, no collected-data declarations beyond what App Privacy lists, one required-reason API: UserDefaults `CA92.1` (own-app access). A source search found no use of file-timestamp, boot-time or disk-space APIs. No third-party SDKs |
+| Privacy manifest | `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, collected data declared as Email Address and Other User Content (linked, app functionality, not tracking), one required-reason API: UserDefaults `CA92.1` (own-app access). A source search found no use of file-timestamp, boot-time or disk-space APIs. No third-party SDKs |
 | Permission strings | None needed: no camera, photos, location, contacts, microphone or notifications are used |
 | Icon | One 1024x1024 PNG, no alpha channel |
 | Beta server | Fixed at build time (`BEANLOG_BETA_SERVER`), HTTPS enforced in Release, never typed by testers |
@@ -79,11 +79,16 @@ see it sync later; check the bag weight drops once; rate and add a note; send fe
    (Akun, BeanLog, "Punya kode pemulihan?"). To leave: Akun, Hapus akun.
 Limits: beta can break and lose data; sync runs while the app is open; Indonesian UI.
 
-## 6. Unsigned archive attempt
+## 6. Unsigned archive result (2026-12-17)
 
-Run by the engineer: `xcodebuild archive ... -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`.
-See the "Archive result" line appended by the final report; an unsigned archive proves compilation and
-packaging only and **cannot be uploaded or installed**.
+Command: `xcodebuild -scheme BrewBench -configuration Release -destination 'generic/platform=iOS' -archivePath ... 'BEANLOG_BETA_SERVER=https:/$()/beta.example.test' 'BEANLOG_PRIVACY_URL=https:/$()/example.test/privacy' CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" archive`
+-> **ARCHIVE SUCCEEDED**. Inspection of the archived `BrewBench.app`: `codesign` reports "not signed at all";
+Info.plist has bundle id `com.kiigung.brewbench`, version 1.0 (1), `MinimumOSVersion 17.0`,
+`ITSAppUsesNonExemptEncryption = 0`, `BLBetaServer`/`BLPrivacyURL` as passed (placeholders), and **no
+`NSAppTransportSecurity` key**; `PrivacyInfo.xcprivacy` is bundled (UserDefaults CA92.1, collected data as in
+section 1); the Debug-only fault hook (`InjectedSaveFailure`, `bbFailSaves`) and the loopback exception are absent.
+An unsigned archive proves compilation and packaging only. It **cannot be uploaded or installed**, and was
+never installed on any device.
 
 ## 7. Exact owner actions (nothing below was done)
 
