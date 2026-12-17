@@ -14,7 +14,7 @@ team ids or credentials belong in this file.
 | Version numbers | `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` build settings reach `CFBundleShortVersionString` / `CFBundleVersion` |
 | Export compliance | `ITSAppUsesNonExemptEncryption = false` (the app uses only HTTPS and the system Keychain) |
 | ATS | Release Info.plist has **no** `NSAppTransportSecurity` key (HTTPS only). The loopback http exception is added by a Debug-only build phase |
-| Privacy manifest | `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, collected data declared as Email Address and Other User Content (linked, app functionality, not tracking), one required-reason API: UserDefaults `CA92.1` (own-app access). A source search found no use of file-timestamp, boot-time or disk-space APIs. No third-party SDKs |
+| Privacy manifest | `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, collected data declared as Email Address, User ID (the server-side account identifier) and Other User Content (all linked, app functionality, not tracking; User ID was added conservatively because the account's public id is kept with the workspace and the account is identified by it), one required-reason API: UserDefaults `CA92.1` (own-app access). A source search found no use of file-timestamp, boot-time or disk-space APIs. No third-party SDKs |
 | Permission strings | None needed: no camera, photos, location, contacts, microphone or notifications are used |
 | Icon | One 1024x1024 PNG, no alpha channel |
 | Beta server | Fixed at build time (`BEANLOG_BETA_SERVER`), HTTPS enforced in Release, never typed by testers |
@@ -96,7 +96,7 @@ never installed on any device.
 2. Decide and provision the public HTTPS beta host (BeanLog server, TLS ingress) and put its name in the build setting.
 3. Publish the privacy notice (`docs/beta/privacy-and-terms.md` in the BeanLog repository, after your review) at a
    stable HTTPS URL; fill the owner placeholders in it; set `BEANLOG_PRIVACY_URL`.
-4. In App Store Connect fill "App Privacy": data types Email Address and Other User Content (brews, notes,
+4. In App Store Connect fill "App Privacy": data types Email Address, User ID and Other User Content (brews, notes,
    photos if used), linked to the user, for app functionality, not used for tracking; matches `PrivacyInfo.xcprivacy`.
 5. Archive with your own signing, upload from Xcode or Transporter, wait for processing, answer the export
    compliance question (the plist key already answers it: no non-exempt encryption).

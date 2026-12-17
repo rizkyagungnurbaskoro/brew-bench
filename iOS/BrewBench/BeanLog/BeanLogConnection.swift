@@ -87,6 +87,11 @@ final class BeanLogConnection: ObservableObject {
     /// Reopen the active workspace at launch, with its tokens if they still exist.
     private func restore() {
         guard let key = registry.active, let record = registry.record(key) else { return }
+        // A beta build talks to its own server only: a workspace restored from another server is not opened.
+        if let fixed = BetaConfig.server(), let beta = try? BLServer.parse(fixed), key.server != beta.origin {
+            statusText = L10n.Beta.otherServerIgnored
+            return
+        }
         do {
             let container = try WorkspaceDirectory.openContainer(for: key, base: storeBase)
             let tokens = credentials.load(key)
@@ -140,6 +145,7 @@ final class BeanLogConnection: ObservableObject {
         // Switching accounts: the previous session is ended on the server (its tokens would
         // never be used again; signing in again always starts a new session). Its store and
         // pending operations stay on disk, owned by it.
+        BetaExport.removeTemporaryFile()
         if let previous = workspace, previous.key != key {
             await previous.session?.signOut()
             credentials.delete(previous.key)
@@ -168,6 +174,7 @@ final class BeanLogConnection: ObservableObject {
         guard let ws = workspace else { return }
         await ws.session?.signOut()
         credentials.delete(ws.key)
+        BetaExport.removeTemporaryFile()
         registry.active = nil
         stopMonitoring()
         workspace = nil
@@ -198,8 +205,10 @@ final class BeanLogConnection: ObservableObject {
         statusText = nil
         pendingCount = 0
         missingCount = 0
-        try? WorkspaceDirectory.delete(key, base: storeBase)
-        BrewSessionStore.clear()
+        BetaExport.removeTemporaryFile()
+        do { try WorkspaceDirectory.delete(key, base: storeBase) }
+        catch { statusText = L10n.Beta.deleteLocalLeftover }   // the account is gone; say so if the phone copy could not be removed
+        BrewSessionStore.clear(workspace: key.directoryName)
     }
 
     /// Pending operations of a (signed-out) workspace store, for the delete confirmation.

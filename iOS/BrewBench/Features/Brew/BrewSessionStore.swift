@@ -44,4 +44,10 @@ enum BrewSessionStore {
     }
 
     static func clear(defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
+
+    /// Removes the saved brew only when it belongs to `workspace` (another account's timer is not ours to delete).
+    static func clear(workspace: String?, defaults: UserDefaults = .standard) {
+        guard let data = defaults.data(forKey: key), let brew = try? JSONDecoder().decode(PersistedBrew.self, from: data) else { return }
+        if brew.workspace == workspace { defaults.removeObject(forKey: key) }
+    }
 }

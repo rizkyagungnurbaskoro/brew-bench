@@ -250,6 +250,8 @@ enum L10n {
         static let recoveryDone = "Password sudah diganti. Masuk dengan password baru."
         static let recoveryHint = "Pengelola beta memverifikasi lo lalu memberi kode sekali pakai. Tidak ada email otomatis."
 
+        static let deleteLocalLeftover = "Akun sudah terhapus di server, tapi salinan di HP belum bisa dihapus sepenuhnya. Hapus app untuk membersihkannya."
+        static let otherServerIgnored = "Data BeanLog dari server lain di HP ini tidak dibuka oleh build beta."
         static let betaBuildNote = "Build beta: server BeanLog sudah terisi dan tidak bisa diganti."
     }
 }

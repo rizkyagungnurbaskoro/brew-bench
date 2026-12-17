@@ -7,7 +7,10 @@ import Foundation
 enum BrewDuration {
     static let minimumPlausible = 15
 
+    /// Longest value the save sheet's stepper can show; an out-of-range timer (forgotten, left running) is not proposed.
+    static let maximum = 1800
+
     static func suggested(elapsedSeconds: Int) -> Int {
-        elapsedSeconds >= minimumPlausible ? elapsedSeconds : 0
+        (minimumPlausible...maximum).contains(elapsedSeconds) ? elapsedSeconds : 0
     }
 }

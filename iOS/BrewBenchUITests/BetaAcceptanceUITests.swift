@@ -28,8 +28,16 @@ final class BetaAcceptanceUITests: XCTestCase {
 
     @discardableResult
     private func proxyControl(_ path: String) -> [String: Any] {
-        guard let data = try? Data(contentsOf: URL(string: proxy + path)!) else { return [:] }
-        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        var req = URLRequest(url: URL(string: proxy + path)!)
+        if path.hasPrefix("/__proxy/hook") {
+            req.httpMethod = "POST"
+            req.setValue(env["BEANLOG_E2E_HOOK_TOKEN"] ?? "", forHTTPHeaderField: "X-Hook-Token")
+        }
+        var out: Data?
+        let done = expectation(description: path)
+        URLSession(configuration: .ephemeral).dataTask(with: req) { d, _, _ in out = d; done.fulfill() }.resume()
+        wait(for: [done], timeout: 100)
+        return (out.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
     }
 
     /// A call to the BeanLog behind the proxy as the "desktop" of one account (bearer: production
@@ -166,7 +174,9 @@ final class BetaAcceptanceUITests: XCTestCase {
 
     private func useBag(_ app: XCUIApplication, coffee: String) {
         goTab(app, "Beans")
-        XCTAssertTrue(element(app, containing: coffee).waitForExistence(timeout: 25), "\(coffee) synced")
+        let seen = element(app, containing: coffee).waitForExistence(timeout: 25)
+        if !seen { shot(app, "debug-useBag-\(coffee.prefix(6))") }
+        XCTAssertTrue(seen, "\(coffee) synced")
         app.buttons["bag.use.\(coffee)"].tap()
         XCTAssertTrue(app.buttons["bag.release.\(coffee)"].waitForExistence(timeout: 5))
     }

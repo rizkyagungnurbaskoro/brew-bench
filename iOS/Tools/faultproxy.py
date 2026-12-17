@@ -4,7 +4,8 @@
   /__proxy/drop_ops?n=N       forward the next N POST /api/v1/sync/operations to the server,
                               then drop the answer (the server applied it; the client never hears)
   /__proxy/stats              JSON counters
-  /__proxy/hook?name=NAME     run the host script named by the environment variable BB_PROXY_HOOK_<NAME>
+  POST /__proxy/hook?name=NAME (header X-Hook-Token = BB_PROXY_HOOK_TOKEN, required)
+                              run the host script named by the environment variable BB_PROXY_HOOK_<NAME>
                               (for example a backup or a restore of a disposable test instance); the app
                               under test can then drive a whole restore. Nothing runs unless the variable is set.
 Listens on 127.0.0.1 only. Never logs headers or bodies (tokens stay out of logs).
@@ -39,6 +40,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif u.path == "/__proxy/drop_ops":
                 state["drop_ops"] = int(q.get("n", ["1"])[0])
             elif u.path == "/__proxy/hook":
+                token = os.environ.get("BB_PROXY_HOOK_TOKEN", "")
+                if self.command != "POST" or not token or self.headers.get("X-Hook-Token") != token:
+                    self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
+                    return
                 name = "".join(c for c in q.get("name", [""])[0] if c.isalnum()).upper()
                 script = os.environ.get("BB_PROXY_HOOK_" + name)
                 if not name or not script:

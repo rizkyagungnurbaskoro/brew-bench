@@ -23,7 +23,7 @@ struct BetaAccountCard: View {
             row(L10n.Beta.privacy, "lock.shield.fill", id: "beta.privacy") { sheet = .privacy }
             row(L10n.Beta.limits, "exclamationmark.triangle.fill", id: "beta.limits") { sheet = .limits }
             if beanlog.workspace != nil {
-                BetaExportRow()
+                BetaExportRow().id(beanlog.workspace?.key)
                 row(L10n.Beta.deleteAccount, "trash.fill", id: "beta.deleteAccount", fill: NB.pink) { sheet = .delete }
             }
         }
@@ -45,6 +45,12 @@ struct BetaAccountCard: View {
         .buttonStyle(NBButtonStyle(fill: fill, minHeight: 48))
         .accessibilityIdentifier(id)
     }
+}
+
+/// The temporary export file lives only while it is shared; it never outlives the account on the phone.
+enum BetaExport {
+    static var temporaryFile: URL { FileManager.default.temporaryDirectory.appendingPathComponent("beanlog-export.json") }
+    static func removeTemporaryFile() { try? FileManager.default.removeItem(at: temporaryFile) }
 }
 
 /// Shared chrome of the small beta sheets.
@@ -215,7 +221,7 @@ struct BetaExportRow: View {
         defer { busy = false }
         do {
             let data = try await api.exportAccount()
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("beanlog-export.json")
+            let file = BetaExport.temporaryFile
             try data.write(to: file, options: [.atomic, .completeFileProtection])
             url = file
         } catch {

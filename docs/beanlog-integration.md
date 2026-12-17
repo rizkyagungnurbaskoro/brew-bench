@@ -320,7 +320,7 @@ BeanLog repository, `docs/personal-alpha.md` §5.
 - **ATS**: the loopback http exception exists only in Debug builds (a build phase adds it); Release has no
   `NSAppTransportSecurity` key.
 - **Tests**: `BrewSessionTests`, `BetaAccountTests` (hermetic) and `BetaAcceptanceUITests` (needs the
-  fault proxy and a disposable BeanLog; the proxy's `/__proxy/hook?name=backup|restore` runs host scripts
+  fault proxy and a disposable BeanLog; the proxy's `POST /__proxy/hook?name=backup|restore` (header `X-Hook-Token` = `BB_PROXY_HOOK_TOKEN`, required) runs host scripts
   named by `BB_PROXY_HOOK_BACKUP` / `_RESTORE`). `-bbFailSaves N` (Debug only) makes the next N local saves
   fail for the failed-save UI test.
 - **H-5 (`Server/Package.resolved`) is not tracked on purpose**: the lockfile on the owner's Mac pins
@@ -329,3 +329,7 @@ BeanLog repository, `docs/personal-alpha.md` §5.
   merge. Decide separately: generate a lockfile with the CI toolchain, or raise the CI image first.
 - `iOS/BrewBenchTests/Resources/ws7d_workspace.store` was inspected (copy, read-only): synthetic names only
   ("Kopi Sintetis Satu", "Roaster Uji", fake host `beanlog.fixture`), no e-mail addresses or tokens.
+- **Saved brew is final**: the unfinished-timer entry is cleared in the same step as the successful local commit, and the
+  saved sheet cannot be swiped away, so a kill or relaunch never offers to save the same brew twice. The brew time
+  proposal is clamped to the stepper range (0 = not recorded beyond 30 min). The export temp file is removed on sign-out,
+  account switch and deletion; a beta build refuses to open a restored workspace from another server.

@@ -118,4 +118,24 @@ final class BrewSessionTests: XCTestCase {
         BrewSessionStore.clear(defaults: d)
         XCTAssertNil(BrewSessionStore.load(workspace: nil, now: now, defaults: d))
     }
+
+    func testClearOnlyRemovesTheOwnWorkspacesBrew() {
+        let d = defaults()
+        let now = Date()
+        let brew = PersistedBrew(recipeID: "x", savedVersionID: nil, highlight: nil, workspace: "wsA", savedAt: now,
+                                 state: BrewSessionState(started: true, running: true, startedAt: now, accumulated: 0))
+        BrewSessionStore.save(brew, defaults: d)
+        BrewSessionStore.clear(workspace: "wsB", defaults: d)
+        XCTAssertNotNil(BrewSessionStore.load(workspace: "wsA", now: now, defaults: d), "B's cleanup leaves A's timer alone")
+        BrewSessionStore.clear(workspace: "wsA", defaults: d)
+        XCTAssertNil(BrewSessionStore.load(workspace: "wsA", now: now, defaults: d))
+    }
+
+    func testSuggestedDurationIsClampedToWhatTheStepperCanShow() {
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 14), 0)
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 15), 15)
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 1800), 1800)
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 1801), 0, "a forgotten timer is not proposed as the brew time")
+        XCTAssertEqual(BrewDuration.suggested(elapsedSeconds: 40_000), 0)
+    }
 }

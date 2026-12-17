@@ -96,6 +96,7 @@ struct SaveBrewView: View {
         }
         .safeAreaInset(edge: .bottom) { if saved == nil { actionBar } }
         .background(NB.yellow.ignoresSafeArea())
+        .interactiveDismissDisabled(saved != nil)   // once saved, only "Nanti saja" closes, so the timer state is finished
         .nbTypeCap()
         .presentationDetents([.large])
         .sheet(item: $explainer) { ExplainerSheet(topic: $0) }
@@ -316,6 +317,7 @@ struct SaveBrewView: View {
             return
         }
         saveError = nil
+        BrewSessionStore.clear()   // committed: a relaunch must never offer to save this brew again
         sync.scheduleSync()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         withAnimation { saved = brew }
@@ -357,6 +359,7 @@ struct SaveBrewView: View {
             return
         }
         saveError = nil
+        BrewSessionStore.clear()   // committed with its operation: nothing left to resume or save twice
         beanlog.didWrite()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         // Saran cangkir berikutnya memakai salinan sementara (tidak disimpan di data lokal).
