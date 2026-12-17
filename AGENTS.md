@@ -17,6 +17,8 @@ sync. It is one of three related repositories under `~/Developer/personal/`:
 `README.md`; `docs/beanlog-integration.md` (connected mode, simulator setup, test tiers, known limits); `docs/testflight-beta.md` (beta build, unsigned archive evidence, owner steps; on the
 beta branch). BeanLog's `docs/beta-readiness.md` is the cross-repo progress ledger and `docs/agent-handover.md` there holds the task queue. **Current milestone:** closed-beta
 release candidate on branch `feature/phase-7f-reliability`; final affected iOS UI confirmation and the release freeze are open. Verify the branch state with Git before relying on this.
+**Launch blockers (ledger in BeanLog):** BeanLog-side DB-3/DB-4 identity-secret privilege separation and cross-workspace purge authorization (tasks BL-T1/BL-T2); on this side, final affected iOS UI confirmation (BB-T3) and the final regression gates. None are accepted risks.
+The main checkout is `~/Developer/personal/brew-bench`.
 
 ## Commands
 ```bash
