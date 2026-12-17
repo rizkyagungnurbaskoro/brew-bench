@@ -95,7 +95,7 @@ final class BetaAcceptanceUITests: XCTestCase {
     }
 
     private func openAccount(_ app: XCUIApplication) {
-        if app.tabBars.buttons["Pagi"].exists, !app.buttons["Akun dan sinkron"].firstMatch.exists { app.tabBars.buttons["Pagi"].tap() }
+        if app.tabBars.buttons["Pagi"].exists, !app.buttons["Akun dan sinkron"].firstMatch.exists { goTab(app, "Pagi") }
         let b = app.buttons["Akun dan sinkron"].firstMatch
         let found = b.waitForExistence(timeout: 10)
         if !found { shot(app, "debug-no-account-button") }
@@ -115,6 +115,18 @@ final class BetaAcceptanceUITests: XCTestCase {
             sleep(1)
         }
         XCTAssertTrue(account.waitForExistence(timeout: 8), "account sheet closed")
+    }
+
+    /// Taps a tab and makes sure it became selected (a closing sheet can swallow the first tap).
+    private func goTab(_ app: XCUIApplication, _ name: String) {
+        let tab = app.tabBars.buttons[name]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name)")
+        for _ in 0..<4 {
+            if tab.isSelected { return }
+            if tab.isHittable { tab.tap() }
+            usleep(700_000)
+        }
+        XCTAssertTrue(tab.isSelected, "tab \(name) selected")
     }
 
     private func scrollTo(_ el: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) {
@@ -153,7 +165,7 @@ final class BetaAcceptanceUITests: XCTestCase {
     }
 
     private func useBag(_ app: XCUIApplication, coffee: String) {
-        app.tabBars.buttons["Beans"].tap()
+        goTab(app, "Beans")
         XCTAssertTrue(element(app, containing: coffee).waitForExistence(timeout: 25), "\(coffee) synced")
         app.buttons["bag.use.\(coffee)"].tap()
         XCTAssertTrue(app.buttons["bag.release.\(coffee)"].waitForExistence(timeout: 5))
@@ -161,7 +173,7 @@ final class BetaAcceptanceUITests: XCTestCase {
 
     /// Home -> timer -> start -> run `seconds` -> close -> the save sheet is open.
     private func brewToSaveSheet(_ app: XCUIApplication, seconds: UInt32 = 3) {
-        app.tabBars.buttons["Pagi"].tap()
+        goTab(app, "Pagi")
         let brew = app.buttons["home.brewTemplate"]
         XCTAssertTrue(brew.waitForExistence(timeout: 10))
         brew.tap()
@@ -174,7 +186,7 @@ final class BetaAcceptanceUITests: XCTestCase {
     }
 
     private func syncNow(_ app: XCUIApplication) {
-        app.tabBars.buttons["Pagi"].tap()
+        goTab(app, "Pagi")
         openAccount(app)
         let b = app.buttons["beanlog.syncNow"]
         scrollTo(b, in: app)
@@ -200,11 +212,11 @@ final class BetaAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Akun dan sinkron"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(element(app, containing: "Kiigung").exists, "no personal display name seeded")
         shot(app, "b02-home-empty-beta")
-        app.tabBars.buttons["Beans"].tap()
+        goTab(app, "Beans")
         sleep(1)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bag.use.'")).count, 0)
         shot(app, "b03-beans-empty-beta")
-        app.tabBars.buttons["Pagi"].tap()
+        goTab(app, "Pagi")
         openAccount(app)
         XCTAssertTrue(app.staticTexts["beanlog.server.fixed"].waitForExistence(timeout: 5), "server is fixed")
         XCTAssertFalse(app.textFields["beanlog.server"].exists, "no editable server field")
@@ -257,7 +269,7 @@ final class BetaAcceptanceUITests: XCTestCase {
 
     func testBrewTimerSurvivesTerminationAndResumes() throws {
         var app = launch(reset: true)
-        app.tabBars.buttons["Resep"].tap()
+        goTab(app, "Resep")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Hoffmann'")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10)); first.tap()
         let go = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Seduh' OR label CONTAINS 'Mulai'")).firstMatch
@@ -327,15 +339,15 @@ final class BetaAcceptanceUITests: XCTestCase {
         // Terminate and relaunch while still offline: the brew is still queued.
         app.terminate()
         app = launch()
-        app.tabBars.buttons["Jurnal"].tap()
+        goTab(app, "Jurnal")
         XCTAssertTrue(element(app, containing: "Menunggu sinkron").waitForExistence(timeout: 15))
         shot(app, "j06-after-relaunch-pending")
 
         // Reconnect.
         proxyControl("/__proxy/offline?on=0")
-        app.tabBars.buttons["Pagi"].tap()
+        goTab(app, "Pagi")
         syncNow(app)
-        app.tabBars.buttons["Jurnal"].tap()
+        goTab(app, "Jurnal")
         XCTAssertTrue(element(app, containing: "Tersinkron, stok terpotong").waitForExistence(timeout: 40), "synced and deducted")
         shot(app, "j07-journal-synced")
         XCTAssertFalse(app.staticTexts["connectivity.text"].exists, "banner is gone when synced and online")
@@ -360,7 +372,7 @@ final class BetaAcceptanceUITests: XCTestCase {
         // A desktop edit reaches the phone.
         try desk("PATCH", "/coffees/\(coffeeID)", ["personal_notes": "Dari desktop \(run)"])
         syncNow(app)
-        app.tabBars.buttons["Beans"].tap()
+        goTab(app, "Beans")
         XCTAssertTrue(element(app, containing: "Dari desktop \(run)").waitForExistence(timeout: 25), "desktop edit visible on the phone")
         shot(app, "j08-desktop-edit-on-phone")
     }
@@ -409,7 +421,7 @@ final class BetaAcceptanceUITests: XCTestCase {
         declineSavePassword(app)
         XCTAssertFalse(app.staticTexts["beanlog.sessionEnded"].waitForExistence(timeout: 5), "session resumed")
         closeSheet(app)
-        app.tabBars.buttons["Jurnal"].tap()
+        goTab(app, "Jurnal")
         XCTAssertTrue(element(app, containing: "Tersinkron, stok terpotong").waitForExistence(timeout: 40))
         let (_, bag1) = try desk("GET", "/bags/\(bagIDA)")
         XCTAssertEqual(bag1["remaining_weight_mg"] as? Int, 230_000, "one 20 g deduction after the session was re-established")
@@ -428,7 +440,7 @@ final class BetaAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["save.savedLocally"].waitForExistence(timeout: 10), "retry saved")
         app.buttons["Nanti saja"].tap()
         syncNow(app)
-        app.tabBars.buttons["Jurnal"].tap()
+        goTab(app, "Jurnal")
         sleep(3)
         let (_, bag2) = try desk("GET", "/bags/\(bagIDA)")
         XCTAssertEqual(bag2["remaining_weight_mg"] as? Int, 210_000, "failed save + retry = exactly one more deduction (20 g)")
@@ -447,11 +459,11 @@ final class BetaAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.textFields["beanlog.email"].waitForExistence(timeout: 15), "signed out")
         signIn(app, emailB, passB)
         closeSheet(app)
-        app.tabBars.buttons["Beans"].tap()
+        goTab(app, "Beans")
         XCTAssertTrue(element(app, containing: coffeeB).waitForExistence(timeout: 25), "B sees B's coffee")
         XCTAssertFalse(element(app, containing: coffeeA).exists, "B never sees A's coffee")
         shot(app, "s03-account-b-isolated")
-        app.tabBars.buttons["Jurnal"].tap()
+        goTab(app, "Jurnal")
         XCTAssertFalse(element(app, containing: "Tersinkron").exists, "B's journal has none of A's brews")
         openAccount(app)
         scrollTo(app.buttons["beanlog.signOut"], in: app)
@@ -460,7 +472,7 @@ final class BetaAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.textFields["beanlog.email"].waitForExistence(timeout: 15))
         signIn(app, emailA, passA)
         closeSheet(app)
-        app.tabBars.buttons["Beans"].tap()
+        goTab(app, "Beans")
         XCTAssertTrue(element(app, containing: coffeeA).waitForExistence(timeout: 25), "A is back")
         XCTAssertFalse(element(app, containing: coffeeB).exists, "A never sees B's coffee")
         shot(app, "s04-account-a-back")
@@ -496,8 +508,10 @@ final class BetaAcceptanceUITests: XCTestCase {
         app.buttons["save.submit"].tap()
         XCTAssertTrue(app.staticTexts["save.savedLocally"].waitForExistence(timeout: 10))
         app.buttons["Nanti saja"].tap()
-        app.tabBars.buttons["Jurnal"].tap()
-        XCTAssertTrue(element(app, containing: "Tersinkron, stok terpotong").waitForExistence(timeout: 40))
+        goTab(app, "Jurnal")
+        let syncedLabel = element(app, containing: "Tersinkron, stok terpotong").waitForExistence(timeout: 40)
+        if !syncedLabel { shot(app, "debug-restore-journal") }
+        XCTAssertTrue(syncedLabel)
         let (_, before) = try desk("GET", "/bags/\(bagID)")
         XCTAssertEqual(before["remaining_weight_mg"] as? Int, 230_000)
 
@@ -565,7 +579,7 @@ final class BetaAcceptanceUITests: XCTestCase {
         var app = launch(reset: true)
         signInAndClose(app, email, pass)
         useBag(app, coffee: coffee)
-        app.tabBars.buttons["Pagi"].tap()
+        goTab(app, "Pagi")
         openAccount(app)
         let del = app.buttons["beta.deleteAccount"]
         scrollTo(del, in: app)
