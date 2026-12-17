@@ -25,7 +25,7 @@ struct RootView: View {
     /// A brew that was running when the app was terminated (crash, swipe-away, reboot) comes back
     /// with its real elapsed time. Only for the account that started it.
     private func resumeInterruptedBrew() {
-        guard router.activeBrew == nil, ScreenshotRoute.screen == nil,
+        guard router.activeBrew == nil,
               let saved = BrewSessionStore.load(workspace: beanlog.workspace?.key.directoryName) else { return }
         router.activeBrew = ActiveBrew(recipeID: saved.recipeID, highlight: saved.highlight,
                                        savedVersionID: saved.savedVersionID, resume: saved.state)

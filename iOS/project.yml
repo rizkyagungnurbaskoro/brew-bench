@@ -32,8 +32,17 @@ targets:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+    postBuildScripts:
+      # Debug only: the simulator talks to a BeanLog on loopback over http. Release carries no ATS
+      # exception at all, so every request must be HTTPS (docs/testflight-beta.md).
+      - name: Debug-only ATS exception for loopback
+        basedOnDependencyAnalysis: false
+        script: |
+          PLIST="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+          if [ "${CONFIGURATION}" = "Debug" ]; then
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kiigung.brewbench
@@ -47,6 +56,7 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_PREVIEWS: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   BrewBenchTests:
     type: bundle.unit-test

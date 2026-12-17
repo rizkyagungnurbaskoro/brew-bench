@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 
 extension ModelContext {
@@ -19,6 +20,9 @@ extension ModelContext {
     func saveOrDiscard(beforeSave: (() throws -> Void)? = nil) throws {
         let inserted = insertedModelsArray
         do {
+            #if DEBUG
+            if DebugFaults.consumeSaveFailure() { throw DebugFaults.InjectedSaveFailure() }
+            #endif
             try beforeSave?()
             try save()
         } catch {
@@ -27,3 +31,17 @@ extension ModelContext {
         }
     }
 }
+
+#if DEBUG
+/// UI-test only (never compiled into Release): `-bbFailSaves N` makes the next N local saves
+/// fail, so the failed-save recovery can be driven through the real screens.
+enum DebugFaults {
+    struct InjectedSaveFailure: Error {}
+    private static var remaining: Int = UserDefaults.standard.integer(forKey: "bbFailSaves")
+    static func consumeSaveFailure() -> Bool {
+        guard remaining > 0 else { return false }
+        remaining -= 1
+        return true
+    }
+}
+#endif
