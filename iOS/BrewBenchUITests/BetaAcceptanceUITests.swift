@@ -95,8 +95,11 @@ final class BetaAcceptanceUITests: XCTestCase {
     }
 
     private func openAccount(_ app: XCUIApplication) {
+        if app.tabBars.buttons["Pagi"].exists, !app.buttons["Akun dan sinkron"].firstMatch.exists { app.tabBars.buttons["Pagi"].tap() }
         let b = app.buttons["Akun dan sinkron"].firstMatch
-        XCTAssertTrue(b.waitForExistence(timeout: 10), "account button")
+        let found = b.waitForExistence(timeout: 10)
+        if !found { shot(app, "debug-no-account-button") }
+        XCTAssertTrue(found, "account button")
         b.tap()
         XCTAssertTrue(app.buttons["account.close"].waitForExistence(timeout: 10))
     }
