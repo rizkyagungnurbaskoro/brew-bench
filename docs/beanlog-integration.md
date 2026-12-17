@@ -296,3 +296,36 @@ installs over the existing app with `devicectl`, which keeps its SwiftData and K
 uninstalls. Xcode reuses the current profile until it is close to expiry, so run it on the last day or
 after expiry; a profile built on 2026-12-11 expires 2026-12-18 23:20 UTC. Operator guide:
 BeanLog repository, `docs/personal-alpha.md` §5.
+
+## 15. Closed-beta readiness (Phase 8A, branch `feature/phase-7f-reliability`)
+
+- **Brew timer**: elapsed time is `accumulated + now - startedAt` (wall clock), so a locked screen or a
+  backgrounded app shows the real time at once. Start, pause and reset write the anchors to UserDefaults
+  (`BrewSessionStore`, key `brew.activeSession.v1`); after termination the brew screen returns by itself
+  with its real elapsed time. The entry is tied to the workspace that started it, expires after 6 h and is
+  removed when the brew is saved, skipped or closed. No local notification is scheduled while the app is
+  backgrounded (cues are silent until the app is opened).
+- **Account deletion** (App Store 5.1.1(v)): Akun, "Hapus akun", password, confirmation. Calls
+  `DELETE /api/v1/account`; only after a 204 are the tokens, the workspace store (with its unsent
+  operations), the registry entry and any unfinished timer deleted. A wrong password or no connection
+  changes nothing. Export: `GET /api/v1/account/export` shared as a JSON file. Recovery code redemption
+  (`/auth/recovery/redeem`) is in the sign-in form. Feedback: `POST /api/v1/feedback` (kind, message,
+  app version, platform only).
+- **Errors**: user-facing text is chosen by machine code or status (`L10n.BeanLog.message`); the
+  server's `detail` text, `outcomeCode` and the engine version are never shown.
+- **Offline status**: a strip under the status bar shows "Offline" (network path down or the last sync
+  could not reach the server) and the number of changes waiting to sync.
+- **Background refresh**: the background-task assertion around token rotation now has an expiration
+  handler that ends the task.
+- **ATS**: the loopback http exception exists only in Debug builds (a build phase adds it); Release has no
+  `NSAppTransportSecurity` key.
+- **Tests**: `BrewSessionTests`, `BetaAccountTests` (hermetic) and `BetaAcceptanceUITests` (needs the
+  fault proxy and a disposable BeanLog; the proxy's `/__proxy/hook?name=backup|restore` runs host scripts
+  named by `BB_PROXY_HOOK_BACKUP` / `_RESTORE`). `-bbFailSaves N` (Debug only) makes the next N local saves
+  fail for the failed-save UI test.
+- **H-5 (`Server/Package.resolved`) is not tracked on purpose**: the lockfile on the owner's Mac pins
+  swift-nio 2.105, swift-asn1, swift-certificates (tools-version 6.1) and swift-configuration (6.2), which
+  the CI container `swift:6.0-jammy` cannot build, and tracking it would also collide with the owner's untracked copy on
+  merge. Decide separately: generate a lockfile with the CI toolchain, or raise the CI image first.
+- `iOS/BrewBenchTests/Resources/ws7d_workspace.store` was inspected (copy, read-only): synthetic names only
+  ("Kopi Sintetis Satu", "Roaster Uji", fake host `beanlog.fixture`), no e-mail addresses or tokens.
