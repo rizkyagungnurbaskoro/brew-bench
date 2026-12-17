@@ -144,7 +144,7 @@ final class BetaAcceptanceUITests: XCTestCase {
 
     private func declineSavePassword(_ app: XCUIApplication) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for candidate in [app.buttons["Not Now"], springboard.buttons["Not Now"]] where candidate.waitForExistence(timeout: 2) {
+        for candidate in [app.buttons["Not Now"], springboard.buttons["Not Now"]] where candidate.waitForExistence(timeout: 6) {
             candidate.tap()
             break
         }

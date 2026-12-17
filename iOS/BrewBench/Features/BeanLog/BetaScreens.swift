@@ -251,8 +251,11 @@ struct DeleteAccountView: View {
             }
             Text(L10n.Beta.deleteExportFirst).font(.nbSmall).foregroundStyle(NB.muted)
             SecureField(L10n.Beta.deletePassword, text: $password)
-                .textContentType(.password)
+                .textContentType(.none)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
                 .foregroundStyle(NB.ink)
+                .tint(NB.ink)
                 .nbField(NB.surface)
                 .accessibilityIdentifier("delete.password")
             if let error {
