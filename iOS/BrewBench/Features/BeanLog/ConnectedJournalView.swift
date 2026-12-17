@@ -202,9 +202,6 @@ struct ConnectedBrewDetail: View {
                     .compactMap { $0 }.joined(separator: " · "))
                 .font(.nbSmall).foregroundStyle(NB.ink)
             Text(l.brewedAt.formatted(date: .abbreviated, time: .shortened)).font(.nbMonoSmall).foregroundStyle(NB.muted)
-            if l.templateRunJSON != nil, let v = l.engineVersion {
-                Text("Template \(l.templateID ?? "") · engine v\(v)").font(.nbMonoSmall).foregroundStyle(NB.muted)
-            }
         }
     }
 
@@ -254,7 +251,7 @@ struct ConnectedBrewDetail: View {
             } else if l.outcomeCode == "dependency_failed" {
                 Text(L10n.BeanLog.dependencyFailed).font(.nbSmall)
             } else {
-                Text("Seduhan tetap tersimpan di HP ini. \(l.outcomeDetail ?? l.outcomeCode ?? "")").font(.nbSmall)
+                Text(L10n.BeanLog.rejectedGeneric).font(.nbSmall)
             }
         }
     }

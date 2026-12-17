@@ -52,6 +52,8 @@ final class BeanLogConnection: ObservableObject {
     /// Restore reconciliation: acknowledged items the server no longer has (Phase 7E).
     @Published private(set) var missingCount = 0
     @Published private(set) var lastSyncAt: Date?
+    /// Network path state (NWPathMonitor); true until the monitor says otherwise.
+    @Published private(set) var isOnline = true
     /// Bumped after every sync so views re-read the store.
     @Published private(set) var revision = 0
 
@@ -152,6 +154,12 @@ final class BeanLogConnection: ObservableObject {
         await syncNow()
     }
 
+    /// Operator-issued recovery code and a new password. Signs nobody in: the server revokes every session.
+    func redeemRecovery(server serverText: String, token: String, newPassword: String) async throws {
+        let server = try BLServer.parse(serverText)
+        try await BLAuthAPI.redeemRecovery(server: server, token: token, newPassword: newPassword, transport: transport)
+    }
+
     /// Explicit sign-out (see the offline policy above). Nothing local is deleted.
     func signOut() async {
         guard let ws = workspace else { return }
@@ -163,6 +171,30 @@ final class BeanLogConnection: ObservableObject {
         sessionEnded = false
         statusText = nil
         pendingCount = 0
+    }
+
+    /// Delete the signed-in account on the server (irreversible), then every trace of it on this
+    /// phone: tokens, the workspace store with its unsent operations, the registry entry and any
+    /// unfinished timer. Nothing local is touched unless the server confirmed (204): a wrong
+    /// password or no connection leaves everything as it was.
+    func deleteAccount(password: String) async throws {
+        guard let ws = workspace, let api = ws.api as? BLAPI else { throw BLError.sessionEnded("signed_out") }
+        try await api.deleteAccount(password: password)
+        pendingSync?.cancel()
+        stopMonitoring()
+        let key = ws.key
+        workspace = nil
+        isSyncing = false
+        sessionEnded = false
+        statusText = nil
+        pendingCount = 0
+        missingCount = 0
+        await ws.session?.signOutLocally()
+        credentials.delete(key)
+        try? WorkspaceDirectory.delete(key, base: storeBase)
+        registry.forget(key)
+        registry.active = nil
+        BrewSessionStore.clear()
     }
 
     /// Pending operations of a (signed-out) workspace store, for the delete confirmation.
@@ -244,8 +276,11 @@ final class BeanLogConnection: ObservableObject {
         stopMonitoring()
         let m = NWPathMonitor()
         m.pathUpdateHandler = { [weak self] path in
-            guard path.status == .satisfied else { return }
-            Task { @MainActor in self?.scheduleSync(after: 1) }
+            let online = path.status == .satisfied
+            Task { @MainActor in
+                self?.isOnline = online
+                if online { self?.scheduleSync(after: 1) }
+            }
         }
         m.start(queue: DispatchQueue(label: "beanlog.path"))
         monitor = m

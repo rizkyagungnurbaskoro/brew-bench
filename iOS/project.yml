@@ -23,6 +23,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         BLBetaServer: $(BEANLOG_BETA_SERVER)
+        BLPrivacyURL: $(BEANLOG_PRIVACY_URL)
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: LaunchLogo
@@ -40,6 +41,7 @@ targets:
         BB_DISPLAY_NAME: Brew Bench
         # Beta builds set this on the command line (BetaConfig.swift); empty = a normal build.
         BEANLOG_BETA_SERVER: ""
+        BEANLOG_PRIVACY_URL: ""
         SWIFT_VERSION: "5.9"
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"

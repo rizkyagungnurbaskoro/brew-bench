@@ -39,6 +39,8 @@ struct AccountView: View {
 
                 BeanLogAccountCard()
 
+                BetaAccountCard()
+
                 // The old local-server sync is not part of a beta build (fixed BeanLog server only).
                 if !BetaConfig.isBeta {
                     NBCard(fill: NB.blue) {

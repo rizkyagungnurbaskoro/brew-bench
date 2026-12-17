@@ -14,4 +14,13 @@ enum BetaConfig {
         return value.isEmpty || value.hasPrefix("$(") ? nil : value
     }
     static var isBeta: Bool { server() != nil }
+
+    /// The published privacy notice (HTTPS), set at build time like the server:
+    /// `BEANLOG_PRIVACY_URL='https:/$()/example.com/privacy'`. Empty = the in-app text only.
+    static func privacyURL(_ bundle: Bundle = .main) -> URL? {
+        guard let raw = bundle.object(forInfoDictionaryKey: "BLPrivacyURL") as? String else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.hasPrefix("$("), let url = URL(string: value), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
 }

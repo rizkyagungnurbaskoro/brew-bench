@@ -72,7 +72,7 @@ struct BLErrorBody: Decodable {
     /// 410 `cursor_expired` reason (Phase 7E servers).
     var reason: String? = nil
 
-    struct Field: Decodable { let field: String? }
+    struct Field: Decodable { let field: String?; let code: String? }
 
     /// Indices of batch operations a validation error names (`operations[3].payload...`).
     var operationIndices: [Int] {

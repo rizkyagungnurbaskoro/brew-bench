@@ -21,7 +21,7 @@ enum BLError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .network(let d): return L10n.BeanLog.network(d)
+        case .network: return L10n.BeanLog.networkDown
         case .invalidCredentials: return L10n.BeanLog.invalidCredentials
         case .throttled: return L10n.BeanLog.throttled
         case .sessionEnded: return L10n.BeanLog.sessionEnded
@@ -30,8 +30,9 @@ enum BLError: LocalizedError, Equatable {
         case .foreignOrigin: return L10n.BeanLog.foreignOrigin
         case .tooLarge: return L10n.BeanLog.tooLarge
         case .unavailable: return L10n.BeanLog.offline
-        case .http(let status, _, let detail): return detail ?? "BeanLog membalas \(status)"
-        case .invalidOperations(_, _, let detail): return detail ?? L10n.BeanLog.unexpected
+        // Never the server's raw text: only our own, localized wording per code and status.
+        case .http(let status, let code, _): return L10n.BeanLog.message(status: status, code: code)
+        case .invalidOperations: return L10n.BeanLog.unexpected
         }
     }
 
@@ -117,6 +118,9 @@ enum BLHTTP {
         case 400 where body?.code == "cursor_invalid": return .cursorInvalid
         case 422 where !(body?.operationIndices ?? []).isEmpty:
             return .invalidOperations(indices: body?.operationIndices ?? [], code: body?.code, detail: body?.detail)
+        case 422:
+            // A field-level code (`password_incorrect`, `password_too_short`) is more useful than `validation_error`.
+            return .http(status: 422, code: body?.errors?.compactMap(\.code).first ?? body?.code, detail: body?.detail)
         default: return .http(status: r.statusCode, code: body?.code, detail: body?.detail)
         }
     }
@@ -295,6 +299,13 @@ actor BLAuthSession {
         onEnded?(reason)
     }
 
+    /// After the server deleted the account: nothing to tell it, just forget the tokens.
+    func signOutLocally() {
+        endedReason = "account_deleted"
+        tokens = nil
+        credentials.delete(key)
+    }
+
     /// Explicit sign-out: ends this device session on the server (best effort; works with an
     /// expired access token because the refresh token identifies the session).
     func signOut() async {
@@ -309,17 +320,24 @@ actor BLAuthSession {
 }
 
 
-/// A UIKit background-task assertion around token rotation (no-op where unavailable).
+/// A UIKit background-task assertion around token rotation (no-op where unavailable). When iOS
+/// runs out of background time the expiration handler ends the task, as UIKit requires, so the
+/// app is never killed for holding it.
 struct BLBackgroundAssertion: Sendable {
-    let id: UIBackgroundTaskIdentifier
+    private final class Box: @unchecked Sendable { var id = UIBackgroundTaskIdentifier.invalid }
+    private let box: Box
 
     @MainActor
     static func begin() -> BLBackgroundAssertion {
-        BLBackgroundAssertion(id: UIApplication.shared.beginBackgroundTask(withName: "beanlog.refresh", expirationHandler: nil))
+        let box = Box()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: "beanlog.refresh") {
+            if box.id != .invalid { UIApplication.shared.endBackgroundTask(box.id); box.id = .invalid }
+        }
+        return BLBackgroundAssertion(box: box)
     }
 
     @MainActor
     func end() {
-        if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+        if box.id != .invalid { UIApplication.shared.endBackgroundTask(box.id); box.id = .invalid }
     }
 }

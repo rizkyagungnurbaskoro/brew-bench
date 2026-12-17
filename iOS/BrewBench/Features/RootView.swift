@@ -50,6 +50,7 @@ struct RootView: View {
                 .tag(AppTab.journal)
         }
         .tint(NB.yellow)
+        .safeAreaInset(edge: .top, spacing: 0) { ConnectivityBanner() }
         .nbTypeCap()
         .fullScreenCover(isPresented: $showGearSetup) {
             OnboardingView { showGearSetup = false }

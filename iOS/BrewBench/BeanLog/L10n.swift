@@ -69,8 +69,42 @@ enum L10n {
         static let otherAccountWorkspace = "Akun ini punya ruang kerja sendiri; data akun lain tidak dicampur."
         static let invalidCredentials = "Email atau password salah"
         static let throttled = "Terlalu banyak percobaan. Coba lagi nanti."
-        static func network(_ detail: String) -> String { "Tidak bisa terhubung ke BeanLog: \(detail)" }
+        static let networkDown = "Tidak bisa terhubung ke BeanLog. Cek koneksi lalu coba lagi; data di HP ini aman."
+        static let serverTrouble = "BeanLog sedang bermasalah. Coba lagi nanti; data di HP ini aman."
+        static let refusedGeneric = "BeanLog menolak permintaan ini. Coba lagi, atau kirim masukan kalau terus terjadi."
+        static let inviteInvalid = "Kode undangan tidak valid, sudah dipakai, atau kedaluwarsa."
+        static let passwordWrong = "Password salah."
+        static let passwordTooShort = "Password terlalu pendek (minimal 12 karakter)."
+        static let passwordTooCommon = "Password terlalu umum. Pilih yang lebih unik."
+        static let passwordHasEmail = "Password tidak boleh memuat email."
+        static let accountDisabled = "Akun ini dinonaktifkan. Hubungi pengelola beta."
+        static let recoveryInvalid = "Kode pemulihan tidak valid, sudah dipakai, atau kedaluwarsa. Minta kode baru ke pengelola beta."
+        static let notFoundHere = "Data ini tidak ditemukan di BeanLog."
+        /// Localized wording for a server answer, by machine code first, then by status. Never the server text.
+        static func message(status: Int, code: String?) -> String {
+            switch code {
+            case "invite_invalid": return inviteInvalid
+            case "password_incorrect": return passwordWrong
+            case "password_too_short": return passwordTooShort
+            case "password_too_common": return passwordTooCommon
+            case "password_contains_email": return passwordHasEmail
+            case "recovery_invalid": return recoveryInvalid
+            case "account_disabled": return accountDisabled
+            case "too_many_attempts", "feedback_limit": return throttled
+            default: break
+            }
+            switch status {
+            case 401: return invalidCredentials
+            case 404: return notFoundHere
+            case 429: return throttled
+            case 500...: return serverTrouble
+            default: return refusedGeneric
+            }
+        }
         static let offline = "Offline. Seduhan tetap tersimpan dan dikirim nanti."
+        static let offlineBanner = "Offline"
+        static func offlinePending(_ n: Int) -> String { n > 0 ? "Offline · \(n) menunggu sinkron" : "Offline · seduhan tetap tersimpan" }
+        static func pendingBanner(_ n: Int) -> String { "\(n) menunggu sinkron" }
         static let foreignOrigin = "Permintaan ke server lain ditolak (token tidak dikirim)"
         static let tooLarge = "Data terlalu besar untuk dikirim sekaligus"
         static let unexpected = "Balasan BeanLog tidak dikenali"
@@ -112,6 +146,7 @@ enum L10n {
         static let syncedNoBag = "Tersinkron tanpa potong stok"
         static let needsReconciliation = "Perlu rekonsiliasi stok"
         static let rejected = "Ditolak server"
+        static let rejectedGeneric = "BeanLog menolak seduhan ini. Seduhan tetap tersimpan di HP; kirim masukan kalau lo butuh bantuan."
         static let resolved = "Sudah direkonsiliasi"
         static let reviewConflict = "Catatan berubah di perangkat lain"
         static let fromDesktop = "Dari BeanLog"
@@ -144,5 +179,72 @@ enum L10n {
         static let importConfirm = "Ya, impor sekarang"
         static let importDone = "Impor selesai"
         static let importNothing = "Tidak ada yang baru untuk diimpor"
+    }
+
+    /// Beta account, feedback, privacy and limits (Phase 8A).
+    enum Beta {
+        static let cardTitle = "Beta, privasi, dan akun"
+        static let feedback = "Kirim masukan"
+        static let privacy = "Privasi dan data"
+        static let limits = "Batasan beta"
+        static let exportData = "Ekspor data gue"
+        static let deleteAccount = "Hapus akun"
+        static let close = "Tutup"
+
+        static let feedbackHint = "Tulis bug atau ide. Yang terkirim hanya teks lo, versi app, dan jenis perangkat. Jangan tulis password atau rahasia."
+        static let feedbackNeedsAccount = "Masuk ke BeanLog dulu untuk mengirim masukan."
+        static let feedbackKind = "Jenis"
+        static let kindBug = "Bug"
+        static let kindIdea = "Ide"
+        static let kindOther = "Lainnya"
+        static let feedbackPlaceholder = "Apa yang terjadi, atau apa idenya?"
+        static let feedbackSend = "Kirim"
+        static let feedbackSending = "Mengirim..."
+        static let feedbackSent = "Terkirim. Makasih, masukan lo sampai ke pengelola beta."
+        static let feedbackKeptOnFailure = "Masukan belum terkirim. Tulisan lo masih di sini; coba lagi saat online."
+
+        static let privacyTitle = "Privasi dan data"
+        static let privacyIntro = "Beta tertutup, hanya undangan, dijalankan pengelola pribadi. Ini ringkasan apa yang terjadi dengan data lo; teks lengkap ada di tautan bawah (kalau sudah diisi pengelola)."
+        static let privacyStored = "Disimpan di server: email dan nama tampilan, password (hanya hash Argon2id), kopi, bag, seduhan, bintang, catatan, resep dan alat yang lo isi, foto (data lokasi/EXIF dihapus saat unggah), sesi masuk, serta log keamanan singkat tanpa password atau token."
+        static let privacyOnPhone = "Di HP ini: salinan seduhan lo dan antrean perubahan yang belum terkirim. Token masuk disimpan di Keychain."
+        static let privacyNot = "Tidak dikumpulkan: pelacak iklan, analitik, lokasi, kontak, SDK pihak ketiga. App tidak melacak lo."
+        static let privacySeen = "Hanya lo yang melihatnya di app. Pengelola secara teknis bisa membaca database dan hanya melihatnya untuk memperbaiki masalah yang lo laporkan."
+        static let privacyDelete = "Hapus akun: Akun, lalu Hapus akun. Akun dan semua isinya terhapus permanen dari server saat itu juga. Cadangan server yang dibuat sebelumnya menyimpan salinan sampai berputar habis (paling lama sekitar 3 bulan)."
+        static let privacyExport = "Ekspor: tombol Ekspor data gue memberi satu file JSON berisi semua data akun lo."
+        static let privacyLink = "Buka kebijakan privasi lengkap"
+        static let privacyNoLink = "Kebijakan privasi lengkap belum dipublikasikan oleh pengelola."
+
+        static let limitsTitle = "Batasan beta"
+        static let limitsList = [
+            "Bisa rusak dan bisa kehilangan data. Simpan sendiri catatan yang tidak boleh hilang.",
+            "Server bisa mati atau di-restart tanpa kabar.",
+            "Sinkron jalan saat app terbuka, belum di latar belakang. Seduhan tanpa sinyal menunggu di HP dan terkirim nanti.",
+            "Lupa password: minta kode pemulihan sekali pakai ke pengelola (tidak ada email otomatis).",
+            "Resep, rasio, kesegaran, dan stok adalah panduan, bukan nasihat.",
+            "Tampilan berbahasa Indonesia; sebagian teks masih campur.",
+        ]
+
+        static let deleteTitle = "Hapus akun BeanLog"
+        static let deleteWarning = "Ini permanen dan langsung berlaku di semua perangkat: akun, kopi, bag, seduhan, bintang, catatan, resep, foto, dan sesi masuk dihapus dari server. Cadangan lama menyimpan salinan sampai berputar habis. Salinan di HP ini juga dihapus."
+        static func deletePending(_ n: Int) -> String { "\(n) perubahan yang belum terkirim akan hilang." }
+        static let deletePassword = "Password akun"
+        static let deleteConfirm = "Hapus akun saya selamanya"
+        static let deleting = "Menghapus..."
+        static let deleteExportFirst = "Mau simpan datanya dulu? Gunakan Ekspor data gue sebelum menghapus."
+        static let deleteFailedKept = "Akun belum terhapus dan data di HP ini tidak diubah."
+        static let deleteDone = "Akun dan data lo sudah dihapus."
+
+        static let exporting = "Menyiapkan..."
+        static let exportReady = "Bagikan file ekspor"
+        static let exportFailed = "Ekspor gagal. Coba lagi saat online."
+
+        static let recoveryToggle = "Punya kode pemulihan?"
+        static let recoveryCode = "Kode pemulihan (blrc_...)"
+        static let recoveryNewPassword = "Password baru (min. 12 karakter)"
+        static let recoveryRedeem = "Pakai kode dan ganti password"
+        static let recoveryDone = "Password sudah diganti. Masuk dengan password baru."
+        static let recoveryHint = "Pengelola beta memverifikasi lo lalu memberi kode sekali pakai. Tidak ada email otomatis."
+
+        static let betaBuildNote = "Build beta: server BeanLog sudah terisi dan tidak bisa diganti."
     }
 }

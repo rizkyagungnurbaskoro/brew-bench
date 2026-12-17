@@ -18,6 +18,10 @@ struct BeanLogAccountCard: View {
     @State private var confirmSignOut = false
     @State private var forgetting: WorkspaceRecord?
     @State private var importing = false
+    @State private var showRecovery = false
+    @State private var recoveryCode = ""
+    @State private var recoveryPassword = ""
+    @State private var recoveryDone = false
 
     var body: some View {
         NBCard(fill: NB.green) {
@@ -89,6 +93,47 @@ struct BeanLogAccountCard: View {
             .buttonStyle(NBButtonStyle(fill: NB.lime))
             .disabled(busy || effectiveServer.isEmpty || email.isEmpty || password.isEmpty)
             .accessibilityIdentifier("beanlog.signIn")
+            recovery
+        }
+    }
+
+    private var recovery: some View {
+        VStack(alignment: .leading, spacing: NBSpace.s) {
+            Button { showRecovery.toggle(); recoveryDone = false } label: {
+                Label(L10n.Beta.recoveryToggle, systemImage: showRecovery ? "chevron.down" : "chevron.right").font(.nbSmall.weight(.semibold))
+            }
+            .buttonStyle(.plain).foregroundStyle(NB.ink)
+            .accessibilityIdentifier("beanlog.recovery.toggle")
+            if showRecovery {
+                Text(L10n.Beta.recoveryHint).font(.nbSmall).foregroundStyle(NB.ink)
+                TextField(L10n.Beta.recoveryCode, text: $recoveryCode)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .nbField(NB.surface).accessibilityIdentifier("beanlog.recovery.code")
+                SecureField(L10n.Beta.recoveryNewPassword, text: $recoveryPassword)
+                    .textContentType(.newPassword)
+                    .nbField(NB.surface).accessibilityIdentifier("beanlog.recovery.password")
+                Button { Task { await redeem() } } label: {
+                    Label(L10n.Beta.recoveryRedeem, systemImage: "key.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(NBButtonStyle(fill: NB.surface))
+                .disabled(busy || effectiveServer.isEmpty || recoveryCode.isEmpty || recoveryPassword.isEmpty)
+                .accessibilityIdentifier("beanlog.recovery.redeem")
+                if recoveryDone {
+                    Text(L10n.Beta.recoveryDone).font(.nbSmall.weight(.semibold)).foregroundStyle(NB.ink).nbInset(NB.lime)
+                        .accessibilityIdentifier("beanlog.recovery.done")
+                }
+            }
+        }
+    }
+
+    private func redeem() async {
+        busy = true; error = nil; recoveryDone = false
+        defer { busy = false }
+        do {
+            try await beanlog.redeemRecovery(server: effectiveServer, token: recoveryCode, newPassword: recoveryPassword)
+            recoveryCode = ""; recoveryPassword = ""; recoveryDone = true
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? L10n.BeanLog.refusedGeneric
         }
     }
 
