@@ -164,13 +164,13 @@ read or imported.
 
 ```sh
 # BeanLog: isolated preview database (synthetic account) + backend on loopback
-cd ~/Desktop/BeanLog/beanlog
+cd ~/Developer/personal/BeanLog/beanlog
 BEANLOG_PREVIEW_DIR=/tmp/bl-e2e scripts/preview.sh setup
 cd backend && BEANLOG_ENV=development BEANLOG_DATA_DIR=/tmp/bl-e2e \
   BEANLOG_DATABASE_URL=sqlite:////tmp/bl-e2e/beanlog.db \
   .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8071
 # Brew Bench: dedicated simulator, debug build, server prefilled
-cd ~/brew-bench/iOS && xcodegen generate
+cd ~/Developer/personal/brew-bench/iOS && xcodegen generate
 xcodebuild -project BrewBench.xcodeproj -scheme BrewBench \
   -destination 'platform=iOS Simulator,name=BrewBench 7D' -derivedDataPath /tmp/bb-dd build
 xcrun simctl boot "BrewBench 7D"; open -a Simulator
