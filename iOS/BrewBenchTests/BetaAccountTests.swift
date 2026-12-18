@@ -173,9 +173,37 @@ final class BetaAccountTests: XCTestCase {
         func delete(_ key: WorkspaceKey) {}
     }
 
+    private struct KeychainRig {
+        let connection: BeanLogConnection
+        let transport: StubTransport
+        let registry: WorkspaceRegistry
+        let base: URL
+    }
+
+    /// A connection whose Keychain refuses the session; `logout` answers the logout request (or throws, like a dead network).
+    private func keychainRig(status: OSStatus, logout: @escaping @Sendable () async throws -> (Int, Data) = { (204, Data()) }) throws -> KeychainRig {
+        let suite = "BetaAccountTests-kc-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("bb-beta-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        let transport = StubTransport { [unowned self] req in
+            switch (req.httpMethod ?? "", req.url!.path) {
+            case ("POST", "/api/v1/auth/login"): return (200, self.login(account: "acc-kc", workspace: "ws-acc-kc"))
+            case ("POST", "/api/v1/auth/logout"): return try await logout()
+            default: return (503, Data())
+            }
+        }
+        let registry = WorkspaceRegistry(defaults: defaults)
+        let connection = BeanLogConnection(registry: registry, credentials: RefusingCredentialStore(status: status),
+                                           transport: transport, storeBase: base, restore: false)
+        return KeychainRig(connection: connection, transport: transport, registry: registry, base: base)
+    }
+
     /// Drives `BeanLogConnection.signIn` (the path behind the form) with a refusing Keychain: the text the form shows is
-    /// our own, and the phone stays signed out: no workspace, no registry entry, no stored tokens, and the new server
-    /// session is ended again.
+    /// our own, and the phone stays signed out: no workspace, no registry entry, no tokens, no store left behind by this
+    /// sign-in, and the logout request was sent and the server confirmed it (a 204 here).
     func testKeychainFailureAtSignInShowsOurWordingAndLeavesSignedOut() async throws {
         let cases: [(OSStatus, String)] = [
             (-34018, L10n.BeanLog.keychainFailed),     // errSecMissingEntitlement (the simulator build without signing)
@@ -183,22 +211,9 @@ final class BetaAccountTests: XCTestCase {
             (-25308, L10n.BeanLog.keychainLocked),     // errSecInteractionNotAllowed: locked, so "unlock" is the right advice
         ]
         for (status, expected) in cases {
-            let defaults = UserDefaults(suiteName: "BetaAccountTests-kc-\(UUID().uuidString)")!
-            let base = FileManager.default.temporaryDirectory.appendingPathComponent("bb-beta-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-            addTeardownBlock { try? FileManager.default.removeItem(at: base) }
-            let transport = StubTransport { [unowned self] req in
-                switch (req.httpMethod ?? "", req.url!.path) {
-                case ("POST", "/api/v1/auth/login"): return (200, self.login(account: "acc-kc", workspace: "ws-acc-kc"))
-                case ("POST", "/api/v1/auth/logout"): return (204, Data())
-                default: return (503, Data())
-                }
-            }
-            let registry = WorkspaceRegistry(defaults: defaults)
-            let connection = BeanLogConnection(registry: registry, credentials: RefusingCredentialStore(status: status),
-                                               transport: transport, storeBase: base, restore: false)
+            let r = try keychainRig(status: status)
             do {
-                try await connection.signIn(server: server, email: "acc-kc@example.test", password: "correct horse battery")
+                try await r.connection.signIn(server: server, email: "acc-kc@example.test", password: "correct horse battery")
                 XCTFail("sign-in must fail when the Keychain refuses the session (status \(status))")
             } catch {
                 let shown = L10n.BeanLog.shown(error)
@@ -208,12 +223,84 @@ final class BetaAccountTests: XCTestCase {
                 XCTAssertFalse(shown.contains(String(status)), "no raw status code shown")
                 if status != -25308 { XCTAssertFalse(shown.contains("Buka kunci"), "unlocking would not help: \(shown)") }
             }
-            XCTAssertNil(connection.workspace, "still signed out (status \(status))")
-            XCTAssertNil(registry.active)
-            XCTAssertTrue(registry.known.isEmpty, "no saved account was created")
-            XCTAssertTrue(transport.requests.contains { $0.url?.path == "/api/v1/auth/logout" && $0.httpMethod == "POST" },
-                          "the server session that was just opened is ended again")
+            XCTAssertNil(r.connection.workspace, "still signed out (status \(status))")
+            XCTAssertNil(r.registry.active)
+            XCTAssertTrue(r.registry.known.isEmpty, "no saved account was created")
+            XCTAssertTrue(r.transport.requests.contains { $0.url?.path == "/api/v1/auth/logout" && $0.httpMethod == "POST" },
+                          "a logout request for the session that was just opened was sent")
+            XCTAssertEqual(r.connection.lastFailedSignInCleanup, .confirmed, "the 204 confirmed it")
+            XCTAssertEqual(storeDirs(r.base), [], "the store this sign-in created is removed again (status \(status))")
         }
+    }
+
+    /// A store that was already on the phone (an earlier sign-in of the same account, maybe with unsent changes) is never
+    /// deleted by a later sign-in that fails locally.
+    func testFailedSignInNeverDeletesAStoreThatAlreadyExisted() async throws {
+        let r = try keychainRig(status: -34018)
+        let key = keyFor("acc-kc")
+        do {   // the earlier store, created and released
+            _ = try WorkspaceDirectory.openContainer(for: key, base: r.base)
+        }
+        let before = storeDirs(r.base)
+        XCTAssertEqual(before, [key.directoryName])
+        do {
+            try await r.connection.signIn(server: server, email: "acc-kc@example.test", password: "correct horse battery")
+            XCTFail("sign-in must fail")
+        } catch {
+            XCTAssertEqual(L10n.BeanLog.shown(error), L10n.BeanLog.keychainFailed)
+        }
+        XCTAssertEqual(storeDirs(r.base), before, "the pre-existing store directory is untouched")
+        let dir = try WorkspaceDirectory.directory(for: key, base: r.base)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("owner.json").path), "its owner file is still there")
+        XCTAssertNil(r.connection.workspace)
+        XCTAssertTrue(r.registry.known.isEmpty)
+    }
+
+    /// The server session counts as ended only when the logout answer says so. Whatever the answer, the person sees the same
+    /// message and the phone is left signed out. (A persistent retry of an unconfirmed revocation is not built: follow-up.)
+    func testFailedSignInCleanupIsConfirmedOnlyByATwoXXLogout() async throws {
+        struct Down: Error {}
+        let cases: [(String, @Sendable () async throws -> (Int, Data), LogoutOutcome)] = [
+            ("204", { (204, Data()) }, .confirmed),
+            ("200", { (200, Data()) }, .confirmed),
+            ("500", { (500, Data()) }, .unconfirmed),
+            ("401", { (401, Data()) }, .unconfirmed),
+            ("503", { (503, Data()) }, .unconfirmed),
+            ("transport error", { throw URLError(.notConnectedToInternet) }, .unconfirmed),
+            ("other thrown error", { throw Down() }, .unconfirmed),
+        ]
+        for (name, logout, expected) in cases {
+            let r = try keychainRig(status: -34018, logout: logout)
+            do {
+                try await r.connection.signIn(server: server, email: "acc-kc@example.test", password: "correct horse battery")
+                XCTFail("sign-in must fail (\(name))")
+            } catch {
+                XCTAssertEqual(L10n.BeanLog.shown(error), L10n.BeanLog.keychainFailed, "same message for \(name)")
+            }
+            XCTAssertEqual(r.connection.lastFailedSignInCleanup, expected, "logout answer: \(name)")
+            XCTAssertNil(r.connection.workspace, "signed out for \(name)")
+            XCTAssertEqual(storeDirs(r.base), [], "no store left for \(name)")
+        }
+    }
+
+    func testSuccessfulSignInLeavesNoCleanupOutcome() async throws {
+        let r = try rig()
+        try await r.connection.signIn(server: server, email: "acc-a@example.test", password: "correct horse battery")
+        XCTAssertNil(r.connection.lastFailedSignInCleanup)
+    }
+
+    /// Unknown, non-localized errors (a file-system or SwiftData failure while the workspace store is opened) get generic
+    /// copy on the sign-in form, never the platform's description. Our own errors keep their wording.
+    func testSignInFormShowsGenericCopyForUnknownErrors() {
+        struct PlatformFailure: Error {}
+        for error in [PlatformFailure() as Error, CocoaError(.fileWriteOutOfSpace), CocoaError(.fileReadCorruptFile)] {
+            let shown = L10n.BeanLog.shown(error)
+            XCTAssertEqual(shown, L10n.BeanLog.signInFailedGeneric)
+            XCTAssertNotEqual(shown, error.localizedDescription, "no platform text in the form")
+        }
+        XCTAssertEqual(L10n.BeanLog.shown(BLError.invalidCredentials), L10n.BeanLog.invalidCredentials)
+        XCTAssertEqual(L10n.BeanLog.shown(WorkspaceError.ownerMismatch), L10n.BeanLog.storeOwnerMismatch)
+        XCTAssertEqual(L10n.BeanLog.shown(BLKeychainStore.KeychainError.status(-34018)), L10n.BeanLog.keychainFailed)
     }
 
     // MARK: Export errors and late writes (final contract)

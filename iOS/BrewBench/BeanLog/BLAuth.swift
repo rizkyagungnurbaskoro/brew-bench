@@ -309,16 +309,28 @@ actor BLAuthSession {
     }
 
     /// Explicit sign-out: ends this device session on the server (best effort; works with an
-    /// expired access token because the refresh token identifies the session).
-    func signOut() async {
+    /// expired access token because the refresh token identifies the session). Tokens and local state are dropped
+    /// either way; the result says whether the server *confirmed* the revocation (a 2xx answer). A transport error,
+    /// a non-2xx answer or a session without tokens is `.unconfirmed`: the server may still hold a live session.
+    @discardableResult
+    func signOut() async -> LogoutOutcome {
+        var outcome = LogoutOutcome.unconfirmed
         if let t = tokens {
             let body = try? BLJSON.encode(BLRefreshRequest(refreshToken: t.refreshToken))
-            _ = try? await transport.send(BLHTTP.request("POST", server.url("/api/v1/auth/logout"), body: body, bearer: t.accessToken))
+            let answer = try? await transport.send(BLHTTP.request("POST", server.url("/api/v1/auth/logout"), body: body, bearer: t.accessToken))
+            if let status = answer?.1.statusCode, (200..<300).contains(status) { outcome = .confirmed }
         }
         endedReason = "signed_out"
         tokens = nil
         credentials.delete(key)
+        return outcome
     }
+}
+
+/// Whether the server confirmed that a device session was ended (see `BLAuthSession.signOut`).
+enum LogoutOutcome: Equatable, Sendable {
+    case confirmed
+    case unconfirmed
 }
 
 

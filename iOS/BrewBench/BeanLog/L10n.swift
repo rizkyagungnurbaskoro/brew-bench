@@ -81,8 +81,13 @@ enum L10n {
         static let keychainFailed = "Sesi tidak bisa disimpan di Keychain HP ini, jadi lo belum masuk. Coba lagi, atau tutup lalu buka lagi app-nya."
         /// Only for a Keychain that is locked right now (`errSecInteractionNotAllowed`).
         static let keychainLocked = "HP lagi terkunci, jadi sesi belum bisa disimpan dan lo belum masuk. Buka kunci HP lalu coba lagi."
-        /// What a form shows for a thrown error: our own wording when it has one, never a bare system description of our types.
-        static func shown(_ error: Error) -> String { (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
+        static let signInFailedGeneric = "Gagal masuk ke BeanLog. Coba lagi, atau tutup lalu buka lagi app-nya."
+        /// What the sign-in form shows for a thrown error: our own wording when the error has one, and generic copy for
+        /// anything else (a file-system or SwiftData error must not put platform text in the form).
+        static func shown(_ error: Error) -> String {
+            if let own = (error as? LocalizedError)?.errorDescription, !own.isEmpty { return own }
+            return signInFailedGeneric
+        }
         static let recoveryInvalid = "Kode pemulihan tidak valid, sudah dipakai, atau kedaluwarsa. Minta kode baru ke pengelola beta."
         static let quickAccessConnected = "Kopi dan bag dari BeanLog dipilih di tab Beans."
         static let exportBusy = "Server sedang menyiapkan ekspor lain. Tunggu sebentar lalu coba lagi."

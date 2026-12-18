@@ -137,6 +137,12 @@ enum WorkspaceDirectory {
         return try ModelContainer(for: schema, configurations: config)
     }
 
+    /// Whether the workspace's directory is already on disk (without creating anything).
+    static func exists(_ key: WorkspaceKey, base: URL? = nil) -> Bool {
+        guard let dir = try? root(base).appendingPathComponent(key.directoryName, isDirectory: true) else { return false }
+        return FileManager.default.fileExists(atPath: dir.path)
+    }
+
     static func delete(_ key: WorkspaceKey, base: URL? = nil) throws {
         let dir = try root(base).appendingPathComponent(key.directoryName, isDirectory: true)
         if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }

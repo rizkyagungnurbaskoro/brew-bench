@@ -52,6 +52,10 @@ final class BeanLogConnection: ObservableObject {
     /// Restore reconciliation: acknowledged items the server no longer has (Phase 7E).
     @Published private(set) var missingCount = 0
     @Published private(set) var lastSyncAt: Date?
+    /// What happened to the server session opened by the last sign-in that then failed locally (for example a refused
+    /// Keychain write): `.confirmed` only if the server answered the logout with a 2xx. `nil` when the last sign-in
+    /// succeeded. Not shown to the person; a persistent retry of an unconfirmed revocation is a documented follow-up.
+    private(set) var lastFailedSignInCleanup: LogoutOutcome?
     /// Offline as the user should see it: the network path is down, or the last sync could not
     /// reach the server (airplane mode, server down). True until one of them says otherwise.
     @Published private(set) var isOnline = true
@@ -134,14 +138,19 @@ final class BeanLogConnection: ObservableObject {
         let session = BLAuthSession(key: key, server: server, tokens: tokens, transport: transport, credentials: credentials)
         // Prepare the new workspace completely before closing the current one: a failure
         // leaves the current workspace open and ends the new server session.
+        let storeExisted = WorkspaceDirectory.exists(key, base: storeBase)
         let container: ModelContainer
         do {
-            container = try WorkspaceDirectory.openContainer(for: key, base: storeBase)
-            try credentials.save(tokens, for: key)
+            container = try prepareWorkspace(key, tokens: tokens)
         } catch {
-            await session.signOut()
+            // The container is released by now. Remove only what THIS sign-in created: a store that was already on the
+            // phone (earlier sign-in, unsent changes) is never deleted here.
+            if !storeExisted { try? WorkspaceDirectory.delete(key, base: storeBase) }
+            // Best effort, and honest about it: the server session counts as ended only if the server said so.
+            lastFailedSignInCleanup = await session.signOut()
             throw error
         }
+        lastFailedSignInCleanup = nil
         // Switching accounts: the previous session is ended on the server (its tokens would
         // never be used again; signing in again always starts a new session). Its store and
         // pending operations stay on disk, owned by it.
@@ -161,6 +170,13 @@ final class BeanLogConnection: ObservableObject {
         statusText = nil
         open(ActiveWorkspace(key: key, record: record, container: container, session: session, api: BLAPI(session: session)))
         await syncNow()
+    }
+
+    /// Opens (creating it when needed) the workspace store and saves the session tokens. Throws without keeping the store open.
+    private func prepareWorkspace(_ key: WorkspaceKey, tokens: BLTokens) throws -> ModelContainer {
+        let container = try WorkspaceDirectory.openContainer(for: key, base: storeBase)
+        try credentials.save(tokens, for: key)
+        return container
     }
 
     /// Operator-issued recovery code and a new password. Signs nobody in: the server revokes every session.
