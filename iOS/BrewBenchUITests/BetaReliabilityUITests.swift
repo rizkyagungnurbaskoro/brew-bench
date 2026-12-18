@@ -78,7 +78,7 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         let expected: Int
         let shown: Int          // characters in the field (one dot each for a secure field); -1 when the field never got focus
         let secure: Bool
-        let ok: Bool            // a secure field shows one dot per character; a plain field starts with the text
+        let ok: Bool            // a secure field shows one dot per character; a plain field holds exactly the typed text
         /// The one symptom that may be skipped on: a secure field that kept exactly one character of a longer password
         /// (the iOS strong-password autofill state seen on iOS 18 simulators). Any other mismatch is a failure.
         var isStrongPasswordSymptom: Bool { secure && !ok && expected > 1 && shown == 1 }
@@ -94,7 +94,10 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         field.typeText(text)
         var value = (field.value as? String) ?? ""
         if value == pwPlaceholder || value == codePlaceholder { value = "" }   // an empty field reports its placeholder
-        let ok = secure ? value.count == text.count : value.hasPrefix(String(text.prefix(5)))
+        // The whole text, never a prefix: a recovery code cut short would still be refused with the same message as an
+        // expired one. The app applies no formatting to the code field, so the field must hold exactly what was typed;
+        // if it ever cannot, the failure carries the measured length.
+        let ok = secure ? value.count == text.count : value == text
         if !ok { print("TYPE-MISMATCH \(field.identifier): expected \(text.count) characters, field shows \(value.count)") }
         return Typed(expected: text.count, shown: value.count, secure: secure, ok: ok)
     }
