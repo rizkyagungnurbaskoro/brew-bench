@@ -28,7 +28,7 @@ cd iOS && xcodegen generate
 xcodebuild test -project BrewBench.xcodeproj -scheme BrewBench -destination 'platform=iOS Simulator,name=<YOUR-OWN-SIMULATOR>' CODE_SIGNING_ALLOWED=NO
 ```
 CI: Node 20 (engine), `swift:6.0-jammy` (server), macOS 15 simulator (app). Locally: Xcode 26.3, Swift 6.2.4, XcodeGen 2.48. Supported simulator matrix for the app: iOS 17.4, 18.2, 26.3.
-`Server/Package.swift` uses open `from:` ranges; a `Server/Package.resolved` (38 pins) exists on `feature/kitchen-ux-dial-in` (commit `175f7b4`) but not on this line yet. Tracking it is task BL-T4's decision.
+`Server/Package.swift` uses open `from:` ranges; `Server/Package.resolved` (37 pins, resolved with the `swift:6.0-jammy` toolchain) is tracked and authoritative: CI (`swift test --force-resolved-versions`) and `Server/Dockerfile` fail on a drifted `Package.swift` instead of re-resolving. Update it deliberately with `swift package update` in `Server/` on that toolchain.
 
 ## Security and device boundaries
 - **Never install, replace, renew or remove an app on a physical iPhone**, and never run `iOS/Tools/renew-dev-app.sh` — device actions belong to the owner. Use simulators you create yourself
