@@ -399,6 +399,8 @@ final class BetaAcceptanceUITests: LiveBetaUITestCase {
         XCTAssertFalse(dots.isEmpty, "password field shows dots")
         XCTAssertTrue(dots.allSatisfy { $0 == "\u{2022}" }, "only dots, no clear text: \(dots)")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", wrong, wrong)).firstMatch.exists, "typed password is nowhere in the accessibility tree")
+        // Note: XCUIApplication.screenshot() redacts the content of secure fields, so this image shows an empty field even
+        // though the dots are drawn on screen (confirmed with `simctl io screenshot`); the value assertion above is the check.
         shot(app, "d01b-password-dots")
         // Wrong password: nothing is deleted, in our own words.
         app.buttons["delete.confirm"].tap()
