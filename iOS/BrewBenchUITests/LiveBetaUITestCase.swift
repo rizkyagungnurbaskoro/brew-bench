@@ -163,12 +163,14 @@ class LiveBetaUITestCase: XCTestCase {
 
     /// iOS offers to save the password after a sign-in. The card is hosted by a system process but is reachable through the
     /// app's own element tree, and on iOS 26 it can arrive several seconds late and cover the app. It is matched by its title
-    /// ("Save Password?", the system language of the simulators is English) *and* its "Not Now" button, so that any other
+    /// ("Save Password?" or, when iOS already knows the account, "Update Password?"; the system language of the simulators
+    /// is English) *and* its "Not Now" button, so that any other
     /// system prompt is left alone (and shows up as a failure instead of being dismissed silently).
     /// Taps "Not Now" and waits for the card to go. Returns whether a card was dismissed.
     @discardableResult
     func declineSavePassword(_ app: XCUIApplication, timeout: TimeInterval = 10) -> Bool {
-        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Save Password'")).firstMatch
+        let title = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'Save Password' OR label CONTAINS[c] 'Update Password'")).firstMatch
         let notNow = app.buttons["Not Now"]
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
