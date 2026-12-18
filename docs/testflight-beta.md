@@ -109,3 +109,38 @@ never installed on any device.
 
 Installation through TestFlight, App Review acceptance, behaviour on a physical device after these changes,
 the real beta host (TLS, ATS in production), background delivery of notifications (none are used).
+
+## 9. Simulator acceptance (BB-T3, 2026-12-18)
+
+Run on simulators created for the task (iPhone 15 on iOS 17.4, 18.2 and 26.3), against a disposable BeanLog (synthetic
+accounts only, SQLite, loopback) behind `iOS/Tools/faultproxy.py`. Nothing here ran on a physical device or a real server.
+
+| OS | Hermetic (`xcodebuild test`, unsigned) | Live UI + `BeanLogLiveTests` (beta build, ad-hoc signed) |
+|---|---|---|
+| 17.4 | 155 passed, 0 failed, 25 skipped | all green: 15 passed in the full run + reruns of the onboarding and recovery tests (see below), 6 skipped |
+| 18.2 | 155 passed, 0 failed, 25 skipped | 15 passed, 6 skipped; recovery test: invalid/expired/weak steps pass, the success steps are skipped on iOS 18 (see below) |
+| 26.3 | 155 passed, 0 failed, 25 skipped | 16 passed, 0 failed, 6 skipped (recovery test rerun green) |
+
+The 6 skipped live tests are the five phase-orchestrated `BeanLogLiveTests` (410 cursor, restore R1-R3) and the restore UI test,
+which need the backup/restore hooks. The earlier iOS 17.4 blocker (failed-save ghost insert) is fixed on this line:
+`testFailedSaveLeavesNothingBehind` and `testPersistenceFailureNeitherAppliesPageNorAdvancesCursor` pass on 17.4.
+
+Covered through the real app (screens inspected): account deletion (secure entry, wrong password, empty field after reopening, account
+leaves the saved-accounts list), recovery code (invalid, expired, weak password, valid then sign-in, spent code), account switching and
+cache isolation, sign-in, sign-out, revoked session, failed-save recovery, offline brew syncing once, timer across termination, exactly-once
+bag deduction including a lost sync answer (with and without the app terminated before the retry), empty and error states.
+Token rotation is exercised by `BeanLogLiveTests.testAccountsAndServersAreIsolatedAndRotationIsSerial` (no UI test: the access token lives 15 minutes).
+
+Findings:
+- **Fixed (product):** a refused Keychain write showed "The operation couldn't be completed. (BrewBench.BLKeychainStore.KeychainError error 0.)"
+  on the sign-in form; it now shows Indonesian text (`testKeychainFailureHasOurOwnWordingAndLeaksNoSystemText`).
+- **Test setup, not a defect:** a simulator build made with `CODE_SIGNING_ALLOWED=NO` has no entitlements and cannot use the Keychain, so sign-in
+  fails there. Live UI runs need `CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-` (ad-hoc). Hermetic tests use an in-memory store and are unaffected.
+- **Test harness (fixed):** the iOS 26 "Save Password?" card can arrive late and cover the app; it is now dismissed before sign-in, sheet and tab
+  interactions. A tap on an element at the very bottom edge missed on iOS 17.4; the scroll helper now keeps targets off the home indicator.
+- **Not a defect:** `XCUIApplication.screenshot()` redacts secure fields, so XCTest images of the delete-password field are blank. A `simctl io screenshot`
+  of the same state shows the dots (the field value is dots-only and the clear text appears nowhere in the accessibility tree).
+- **Automation limit, iOS 18.2:** after the first typed character the new-password recovery field stays in iOS "Automatic Strong Password" state and
+  XCUITest cannot enter a whole password (the app answers "too short", correctly). The success path is verified on iOS 17.4 and 26.3; on 18.x the test skips with that reason.
+- **Observation (not changed):** iOS offers the previous recovery code as a "Suggested User Name" above the keyboard (the code field sits above a password field).
+- Account tokens and passwords used in the runs were synthetic and are not recorded here.
