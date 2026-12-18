@@ -120,10 +120,13 @@ class LiveBetaUITestCase: XCTestCase {
         for attempt in 0..<4 {
             declineSavePassword(app, timeout: 0)
             if account.exists && !close.exists { break }
-            if !close.isHittable { app.swipeDown(); sleep(1) }
+            if !close.isHittable {
+                app.swipeDown()
+                _ = waitUntil(close, "isHittable == true", timeout: 1.5)
+            }
             if close.isHittable { close.tap() }
             else if attempt == 3 { close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap() }
-            sleep(1)
+            _ = waitUntil(close, "exists == false", timeout: 2)   // the sheet's own state, instead of a fixed second
         }
         XCTAssertTrue(account.waitForExistence(timeout: 8), "account sheet closed")
     }
@@ -149,6 +152,13 @@ class LiveBetaUITestCase: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    /// Waits for an arbitrary condition (polled by XCTest, no fixed sleep).
+    @discardableResult
+    func waitFor(timeout: TimeInterval, _ condition: @escaping () -> Bool) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     /// Whether the element holds the keyboard focus (XCUIElement exposes it only through key-value coding).
     func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
         (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
@@ -161,30 +171,45 @@ class LiveBetaUITestCase: XCTestCase {
         while !(el.exists && el.isHittable && el.frame.maxY < app.frame.height - 70) && n < maxSwipes { app.swipeUp(); n += 1 }
     }
 
-    /// iOS offers to save the password after a sign-in. The card is hosted by a system process but is reachable through the
-    /// app's own element tree, and on iOS 26 it can arrive several seconds late and cover the app. It is matched by its title
-    /// ("Save Password?" or, when iOS already knows the account, "Update Password?"; the system language of the simulators
-    /// is English) *and* its "Not Now" button, so that any other
-    /// system prompt is left alone (and shows up as a failure instead of being dismissed silently).
-    /// Taps "Not Now" and waits for the card to go. Returns whether a card was dismissed.
+    /// iOS offers to save (or update) the password after a sign-in. The card is hosted by a system process but is reachable
+    /// through the app's own element tree, and on iOS 26 it can arrive several seconds late and cover the app. It is matched
+    /// by its title ("Save Password?" or "Update Password?"; the system language of the simulators is English) *and* its
+    /// "Not Now" button, so that any other system prompt is left alone (and shows up as a failure instead of being dismissed
+    /// silently). Each dismissal waits for the card itself to disappear; a second card arriving right behind the first (a
+    /// test that signs in twice) is dismissed too, up to a small bound, and a card that will not go away fails the test
+    /// with its title. Returns whether at least one card was dismissed.
     @discardableResult
     func declineSavePassword(_ app: XCUIApplication, timeout: TimeInterval = 10) -> Bool {
         let title = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS[c] 'Save Password' OR label CONTAINS[c] 'Update Password'")).firstMatch
         let notNow = app.buttons["Not Now"]
+        func cardShown() -> Bool { title.exists && notNow.exists }
         let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            if title.exists, notNow.exists {
+        var taps = 0
+        var dismissed = 0
+        while true {
+            if cardShown() {
+                taps += 1
+                let shownTitle = title.label
+                guard taps <= 4 else {
+                    XCTFail("the password card \"\(shownTitle)\" is still on screen after \(taps - 1) taps on Not Now")
+                    return dismissed > 0
+                }
                 if notNow.isHittable { notNow.tap() }
                 else { notNow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-                // The button going away is the signal; the title's accessibility element can linger for a moment.
-                XCTAssertTrue(waitUntil(notNow, "exists == false", timeout: 5), "the save-password card went away after Not Now")
-                print("SAVE-PW-DECLINED")
-                return true
+                // The card itself going away is the signal (the title's accessibility element can linger a moment).
+                if waitFor(timeout: 5, { !cardShown() }) {
+                    dismissed += 1
+                    print("SAVE-PW-DECLINED \(shownTitle)")
+                    // A second card can arrive right behind the first: look again briefly before returning.
+                    if waitFor(timeout: 1.5, { cardShown() }) { continue }
+                    return true
+                }
+                continue   // still there after 5 s: the first tap may have landed during the animation; tap again (bounded)
             }
+            if Date() >= deadline { return dismissed > 0 }
             usleep(300_000)
-        } while Date() < deadline
-        return false
+        }
     }
 
     /// Signs in from the account sheet (the server is fixed in a beta build), leaving the sheet open.
@@ -237,8 +262,13 @@ class LiveBetaUITestCase: XCTestCase {
         openAccount(app)
         let b = app.buttons["beanlog.syncNow"]
         scrollTo(b, in: app)
-        if b.waitForExistence(timeout: 5), b.isEnabled { b.tap() }
-        sleep(2)
+        if b.waitForExistence(timeout: 5), b.isEnabled {
+            b.tap()
+            // The button reads "Sinkron..." and is disabled while a sync runs: wait for it to start (a very fast sync may
+            // be over before we look, so this is bounded and best effort), then for it to finish. No fixed sleep.
+            _ = waitUntil(b, "label == 'Sinkron...'", timeout: 1.5)
+            XCTAssertTrue(waitUntil(b, "isEnabled == true AND label != 'Sinkron...'", timeout: 30), "the sync finished")
+        }
         closeSheet(app)
     }
 
