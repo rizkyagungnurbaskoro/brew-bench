@@ -6,211 +6,7 @@ import XCTest
 ///   TEST_RUNNER_BEANLOG_E2E_PROXY, _DIRECT, _EMAIL, _PASSWORD (account A), _EMAIL2, _PASSWORD2 (account B),
 ///   _EXPECT_BETA=1 for the beta-mode test, optional _SHOTS (PNG directory), _HOOKS=1 when the proxy
 ///   can back up and restore the instance (`BB_PROXY_HOOK_BACKUP` / `_RESTORE` in faultproxy.py).
-final class BetaAcceptanceUITests: XCTestCase {
-    private let env = ProcessInfo.processInfo.environment
-    private var proxy: String { env["BEANLOG_E2E_PROXY"] ?? "" }
-    private var direct: String { env["BEANLOG_E2E_DIRECT"] ?? "" }
-    private let run = String(UUID().uuidString.prefix(5))
-    private let desktop = URLSession(configuration: .ephemeral)
-    private var deskBearer: String?
-    private var emailA: String { env["BEANLOG_E2E_EMAIL"] ?? "" }
-    private var passA: String { env["BEANLOG_E2E_PASSWORD"] ?? "" }
-    private var emailB: String { env["BEANLOG_E2E_EMAIL2"] ?? "" }
-    private var passB: String { env["BEANLOG_E2E_PASSWORD2"] ?? "" }
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try XCTSkipIf(proxy.isEmpty || passA.isEmpty || passB.isEmpty, "live BeanLog not configured")
-        proxyControl("/__proxy/offline?on=0")
-    }
-
-    // MARK: harness
-
-    @discardableResult
-    private func proxyControl(_ path: String) -> [String: Any] {
-        var req = URLRequest(url: URL(string: proxy + path)!)
-        if path.hasPrefix("/__proxy/hook") {
-            req.httpMethod = "POST"
-            req.setValue(env["BEANLOG_E2E_HOOK_TOKEN"] ?? "", forHTTPHeaderField: "X-Hook-Token")
-        }
-        var out: Data?
-        let done = expectation(description: path)
-        URLSession(configuration: .ephemeral).dataTask(with: req) { d, _, _ in out = d; done.fulfill() }.resume()
-        wait(for: [done], timeout: 100)
-        return (out.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
-    }
-
-    /// A call to the BeanLog behind the proxy as the "desktop" of one account (bearer: production
-    /// cookies are Secure and are not sent over loopback http).
-    @discardableResult
-    private func desk(_ method: String, _ path: String, _ body: [String: Any]? = nil, expect: ClosedRange<Int> = 200...299) throws -> (Int, [String: Any]) {
-        var r = URLRequest(url: URL(string: direct + "/api/v1" + path)!)
-        r.httpMethod = method
-        r.setValue("1", forHTTPHeaderField: "X-BeanLog-CSRF")
-        if let deskBearer { r.setValue("Bearer \(deskBearer)", forHTTPHeaderField: "Authorization") }
-        if method == "POST" { r.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key") }
-        if let body {
-            r.httpBody = try JSONSerialization.data(withJSONObject: body)
-            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        var out: Data?
-        var status = 0
-        let done = expectation(description: path)
-        desktop.dataTask(with: r) { d, resp, _ in out = d; status = (resp as? HTTPURLResponse)?.statusCode ?? 0; done.fulfill() }.resume()
-        wait(for: [done], timeout: 20)
-        XCTAssertTrue(expect.contains(status), "\(method) \(path) -> \(status)")
-        return (status, (out.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:])
-    }
-
-    private func deskLogin(_ email: String, _ password: String) throws {
-        deskBearer = nil
-        let (_, login) = try desk("POST", "/auth/login", ["email": email, "password": password, "client": "mobile", "device_label": "UI harness desktop"])
-        deskBearer = login["access_token"] as? String
-        XCTAssertNotNil(deskBearer)
-    }
-
-    private func makeCoffeeWithBag(_ name: String, grams: Int = 250) throws -> (coffee: Int, bag: Int) {
-        let (_, coffee) = try desk("POST", "/coffees", ["name": name, "process": "washed"])
-        let coffeeID = try XCTUnwrap(coffee["id"] as? Int)
-        let (_, bagResp) = try desk("POST", "/coffees/\(coffeeID)/bags", ["purchased_weight_mg": grams * 1000, "roast_date": "2026-11-30"])
-        return (coffeeID, try XCTUnwrap((bagResp["bag"] as? [String: Any])?["id"] as? Int))
-    }
-
-    private func shot(_ app: XCUIApplication, _ name: String) {
-        let s = app.screenshot()
-        let a = XCTAttachment(screenshot: s)
-        a.name = name
-        a.lifetime = .keepAlways
-        add(a)
-        if let dir = env["BEANLOG_E2E_SHOTS"] {
-            try? s.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
-        }
-    }
-
-    private func element(_ app: XCUIApplication, containing text: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-    }
-
-    private func launch(reset: Bool = false, failSaves: Int = 0, skipOnboarding: Bool = true) -> XCUIApplication {
-        let app = XCUIApplication()
-        var args: [String] = []
-        if reset { args += ["-beanlogResetForTesting"] }
-        if failSaves > 0 { args += ["-bbFailSaves", String(failSaves)] }
-        app.launchArguments = args
-        app.launch()
-        if skipOnboarding, app.buttons["Lewati"].waitForExistence(timeout: 4) { app.buttons["Lewati"].tap() }
-        return app
-    }
-
-    private func openAccount(_ app: XCUIApplication) {
-        if app.tabBars.buttons["Pagi"].exists, !app.buttons["Akun dan sinkron"].firstMatch.exists { goTab(app, "Pagi") }
-        let b = app.buttons["Akun dan sinkron"].firstMatch
-        let found = b.waitForExistence(timeout: 10)
-        if !found { shot(app, "debug-no-account-button") }
-        XCTAssertTrue(found, "account button")
-        b.tap()
-        XCTAssertTrue(app.buttons["account.close"].waitForExistence(timeout: 10))
-    }
-
-    private func closeSheet(_ app: XCUIApplication) {
-        let close = app.buttons["account.close"]
-        let account = app.buttons["Akun dan sinkron"].firstMatch
-        for attempt in 0..<4 {
-            if account.exists && !close.exists { break }
-            if !close.isHittable { app.swipeDown(); sleep(1) }
-            if close.isHittable { close.tap() }
-            else if attempt == 3 { close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap() }
-            sleep(1)
-        }
-        XCTAssertTrue(account.waitForExistence(timeout: 8), "account sheet closed")
-    }
-
-    /// Taps a tab and makes sure it became selected (a closing sheet can swallow the first tap).
-    private func goTab(_ app: XCUIApplication, _ name: String) {
-        let tab = app.tabBars.buttons[name]
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name)")
-        for _ in 0..<4 {
-            if tab.isSelected { return }
-            if tab.isHittable { tab.tap() }
-            usleep(700_000)
-        }
-        // On iOS 26 the floating tab bar can report isSelected late; the next assertion checks the screen.
-    }
-
-    private func scrollTo(_ el: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) {
-        var n = 0
-        while !(el.exists && el.isHittable) && n < maxSwipes { app.swipeUp(); n += 1 }
-    }
-
-    private func declineSavePassword(_ app: XCUIApplication) {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for candidate in [app.buttons["Not Now"], springboard.buttons["Not Now"]] where candidate.waitForExistence(timeout: 6) {
-            candidate.tap()
-            break
-        }
-    }
-
-    /// Signs in from the account sheet (the server is fixed in a beta build), leaving the sheet open.
-    private func signIn(_ app: XCUIApplication, _ email: String, _ password: String) {
-        let field = app.textFields["beanlog.email"]
-        scrollTo(field, in: app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap(); field.typeText(email)
-        let pw = app.secureTextFields["beanlog.password"]
-        scrollTo(pw, in: app)
-        pw.tap(); pw.typeText(password)
-        let go = app.buttons["beanlog.signIn"]
-        scrollTo(go, in: app)
-        go.tap()
-        XCTAssertTrue(app.staticTexts["beanlog.account"].waitForExistence(timeout: 25), "signed in as \(email)")
-        declineSavePassword(app)
-    }
-
-    private func signInAndClose(_ app: XCUIApplication, _ email: String, _ password: String) {
-        openAccount(app)
-        signIn(app, email, password)
-        closeSheet(app)
-    }
-
-    private func useBag(_ app: XCUIApplication, coffee: String) {
-        goTab(app, "Beans")
-        let seen = element(app, containing: coffee).waitForExistence(timeout: 25)
-        if !seen { shot(app, "debug-useBag-\(coffee.prefix(6))") }
-        XCTAssertTrue(seen, "\(coffee) synced")
-        app.buttons["bag.use.\(coffee)"].tap()
-        XCTAssertTrue(app.buttons["bag.release.\(coffee)"].waitForExistence(timeout: 5))
-    }
-
-    /// Home -> timer -> start -> run `seconds` -> close -> the save sheet is open.
-    private func brewToSaveSheet(_ app: XCUIApplication, seconds: UInt32 = 3) {
-        goTab(app, "Pagi")
-        let brew = app.buttons["home.brewTemplate"]
-        XCTAssertTrue(brew.waitForExistence(timeout: 10))
-        brew.tap()
-        let start = app.buttons["Mulai"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
-        sleep(seconds)
-        app.buttons["Tutup"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["save.submit"].waitForExistence(timeout: 10), "save sheet")
-    }
-
-    private func syncNow(_ app: XCUIApplication) {
-        goTab(app, "Pagi")
-        openAccount(app)
-        let b = app.buttons["beanlog.syncNow"]
-        scrollTo(b, in: app)
-        if b.waitForExistence(timeout: 5), b.isEnabled { b.tap() }
-        sleep(2)
-        closeSheet(app)
-    }
-
-    private func labelSeconds(_ s: String) -> Int? {
-        guard let r = s.range(of: #"\d+:\d{2}"#, options: .regularExpression) else { return nil }
-        let p = s[r].split(separator: ":").compactMap { Int($0) }
-        return p.count == 2 ? p[0] * 60 + p[1] : nil
-    }
-
+final class BetaAcceptanceUITests: LiveBetaUITestCase {
     // MARK: 1. beta mode (first launch, nothing personal, no legacy sync)
 
     func testBetaModeHidesLegacySyncAndPersonalSeed() throws {
@@ -488,19 +284,6 @@ final class BetaAcceptanceUITests: XCTestCase {
         shot(app, "s04-account-a-back")
     }
 
-    private func deskList(_ path: String) throws -> (Int, [[String: Any]]) {
-        var r = URLRequest(url: URL(string: direct + "/api/v1" + path)!)
-        r.setValue("1", forHTTPHeaderField: "X-BeanLog-CSRF")
-        if let deskBearer { r.setValue("Bearer \(deskBearer)", forHTTPHeaderField: "Authorization") }
-        var out: Data?
-        var status = 0
-        let done = expectation(description: path)
-        desktop.dataTask(with: r) { d, resp, _ in out = d; status = (resp as? HTTPURLResponse)?.statusCode ?? 0; done.fulfill() }.resume()
-        wait(for: [done], timeout: 20)
-        XCTAssertEqual(status, 200, path)
-        return (status, (out.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? [])
-    }
-
     // MARK: 6. restore reconciliation (the proxy backs up and restores the disposable instance)
 
     func testRestoreReconciliationThroughTheApp() throws {
@@ -587,18 +370,37 @@ final class BetaAcceptanceUITests: XCTestCase {
         let coffee = "Delete Kopi \(run)"
         _ = try makeCoffeeWithBag(coffee)
         var app = launch(reset: true)
+        // Account A is signed in and out first, so it is a *saved* account on this phone when C is deleted.
+        signInAndClose(app, emailA, passA)
+        openAccount(app)
+        let signOutA = app.buttons["beanlog.signOut"]
+        scrollTo(signOutA, in: app)
+        signOutA.tap()
+        app.buttons["beanlog.signOut.confirm"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["beanlog.email"].waitForExistence(timeout: 15), "signed out of A")
+        closeSheet(app)
         signInAndClose(app, email, pass)
         useBag(app, coffee: coffee)
         goTab(app, "Pagi")
         openAccount(app)
+        // While C is active the saved list shows A (the other account) and never C.
+        XCTAssertTrue(element(app, containing: emailA).waitForExistence(timeout: 5), "A is listed under 'Tersimpan di HP ini'")
+        XCTAssertFalse(element(app, containing: email).exists, "the active account is not in the saved list")
         let del = app.buttons["beta.deleteAccount"]
         scrollTo(del, in: app)
         del.tap()
         XCTAssertTrue(app.staticTexts["delete.warning"].waitForExistence(timeout: 5))
         shot(app, "d01-delete-screen")
-        // Wrong password: nothing is deleted, in our own words.
+        // Secure entry: the field is a secure text field and shows dots, never the typed text.
         let pw = app.secureTextFields["delete.password"]
-        pw.tap(); pw.typeText("Wrong-Password-12345")
+        let wrong = "Wrong-Password-12345"
+        pw.tap(); pw.typeText(wrong)
+        let dots = pw.value as? String ?? ""
+        XCTAssertFalse(dots.isEmpty, "password field shows dots")
+        XCTAssertTrue(dots.allSatisfy { $0 == "\u{2022}" }, "only dots, no clear text: \(dots)")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", wrong, wrong)).firstMatch.exists, "typed password is nowhere in the accessibility tree")
+        shot(app, "d01b-password-dots")
+        // Wrong password: nothing is deleted, in our own words.
         app.buttons["delete.confirm"].tap()
         app.buttons["delete.confirm.yes"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["delete.error"].waitForExistence(timeout: 15), "wrong password refused")
@@ -606,16 +408,30 @@ final class BetaAcceptanceUITests: XCTestCase {
         // The typed password is still there as dots (not a blank field).
         XCTAssertFalse((pw.value as? String ?? "").isEmpty, "password field keeps its dots")
         XCTAssertNotEqual(pw.value as? String, "Password akun", "not showing the placeholder")
+        // No autofill leak: iOS never offers to save this as a password.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertFalse(springboard.buttons["Save Password"].exists || app.buttons["Save Password"].exists, "no save-password offer")
         shot(app, "d02-wrong-password")
+        // Closing and reopening the sheet starts with an empty field: nothing is remembered.
+        app.buttons["beta.sheet.close"].tap()
+        XCTAssertTrue(del.waitForExistence(timeout: 5))
+        scrollTo(del, in: app)
+        del.tap()
+        let reopened = app.secureTextFields["delete.password"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.value as? String, "Password akun", "the field is empty again (placeholder only)")
+        XCTAssertFalse(app.staticTexts["delete.error"].exists, "no stale error")
         // Right password: account and local data are gone.
-        pw.tap(); pw.press(forDuration: 1.0)
-        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
-        pw.typeText(pass)
+        reopened.tap(); reopened.typeText(pass)
         app.buttons["delete.confirm"].tap()
         app.buttons["delete.confirm.yes"].firstMatch.tap()
         let signedOut = app.textFields["beanlog.email"]
         XCTAssertTrue(signedOut.waitForExistence(timeout: 30) || app.buttons["account.close"].waitForExistence(timeout: 5), "back to signed-out state")
         shot(app, "d03-after-delete")
+        // The saved-accounts list: C is gone, A is still there.
+        XCTAssertTrue(element(app, containing: emailA).waitForExistence(timeout: 5), "A is still saved on the phone")
+        XCTAssertFalse(element(app, containing: email).exists, "the deleted account is not listed any more")
+        shot(app, "d04-saved-accounts-after-delete")
         // The server no longer accepts the credentials.
         deskBearer = nil
         let (st, _) = try desk("POST", "/auth/login", ["email": email, "password": pass, "client": "mobile", "device_label": "x"], expect: 400...499)
