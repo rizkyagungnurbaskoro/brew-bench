@@ -128,7 +128,8 @@ class LiveBetaUITestCase: XCTestCase {
         XCTAssertTrue(account.waitForExistence(timeout: 8), "account sheet closed")
     }
 
-    /// Taps a tab and makes sure it became selected (a closing sheet can swallow the first tap).
+    /// Taps a tab and waits until it is selected (a closing sheet can swallow the first tap, and iOS 26's floating tab bar
+    /// can report the selection a moment late). Fails with the tab's name instead of leaving later assertions to explain it.
     func goTab(_ app: XCUIApplication, _ name: String) {
         let tab = app.tabBars.buttons[name]
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name)")
@@ -136,9 +137,21 @@ class LiveBetaUITestCase: XCTestCase {
             declineSavePassword(app, timeout: 0)
             if tab.isSelected { return }
             if tab.isHittable { tab.tap() }
-            usleep(700_000)
+            if waitUntil(tab, "isSelected == true", timeout: 2) { return }
         }
-        // On iOS 26 the floating tab bar can report isSelected late; the next assertion checks the screen.
+        XCTAssertTrue(waitUntil(tab, "isSelected == true", timeout: 5), "tab \(name) did not become selected")
+    }
+
+    /// Waits for a predicate on an element (no fixed sleeps).
+    @discardableResult
+    func waitUntil(_ element: XCUIElement, _ format: String, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    /// Whether the element holds the keyboard focus (XCUIElement exposes it only through key-value coding).
+    func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+        (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
     }
 
     /// Scrolls until the element can be tapped and is clear of the home indicator (an element on the very bottom edge
@@ -148,19 +161,23 @@ class LiveBetaUITestCase: XCTestCase {
         while !(el.exists && el.isHittable && el.frame.maxY < app.frame.height - 70) && n < maxSwipes { app.swipeUp(); n += 1 }
     }
 
-    /// iOS offers to save the password after a sign-in (the card is hosted by a system process but is reachable
-    /// through the app's own element tree; on iOS 26 it can arrive several seconds late and cover the app).
+    /// iOS offers to save the password after a sign-in. The card is hosted by a system process but is reachable through the
+    /// app's own element tree, and on iOS 26 it can arrive several seconds late and cover the app. It is matched by its title
+    /// ("Save Password?", the system language of the simulators is English) *and* its "Not Now" button, so that any other
+    /// system prompt is left alone (and shows up as a failure instead of being dismissed silently).
     /// Taps "Not Now" and waits for the card to go. Returns whether a card was dismissed.
     @discardableResult
     func declineSavePassword(_ app: XCUIApplication, timeout: TimeInterval = 10) -> Bool {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Save Password'")).firstMatch
+        let notNow = app.buttons["Not Now"]
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            for candidate in [app.buttons["Not Now"], springboard.buttons["Not Now"]] where candidate.exists {
-                if candidate.isHittable { candidate.tap() }
-                else { candidate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-                let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: candidate)
-                _ = XCTWaiter.wait(for: [gone], timeout: 4)
+            if title.exists, notNow.exists {
+                if notNow.isHittable { notNow.tap() }
+                else { notNow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+                // The button going away is the signal; the title's accessibility element can linger for a moment.
+                XCTAssertTrue(waitUntil(notNow, "exists == false", timeout: 5), "the save-password card went away after Not Now")
+                print("SAVE-PW-DECLINED")
                 return true
             }
             usleep(300_000)
