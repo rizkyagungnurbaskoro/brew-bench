@@ -34,6 +34,7 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
             field.tap()
             // A new-password field offers iOS "Automatic Strong Password" (intended product behaviour). It swallows
             // typed text, so decline it: iOS 26 shows a sheet with a Close button, iOS 17/18 a "Choose My Own Password" key.
+            guard field.elementType == .secureTextField else { break }
             if app.buttons["GenerateStrongPasswordButton"].waitForExistence(timeout: 2) {
                 app.buttons.matching(identifier: "xmark").firstMatch.tap()
                 _ = app.buttons["GenerateStrongPasswordButton"].waitForNonExistence(timeout: 4)
@@ -42,7 +43,7 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
                 continue
             }
             let own = app.buttons["Choose My Own Password"]
-            if own.exists { own.tap() }
+            if own.waitForExistence(timeout: 3) { own.tap() }
             break
         }
         // iOS 17/18 pre-fill a highlighted strong password on focus and swallow typing; deleting it returns to normal entry.
