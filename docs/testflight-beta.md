@@ -114,42 +114,48 @@ the real beta host (TLS, ATS in production), background delivery of notification
 
 Run on simulators created for the task (iPhone 15 on iOS 17.4, 18.2 and 26.3), against a disposable BeanLog (synthetic
 accounts only, SQLite, loopback) behind `iOS/Tools/faultproxy.py`. Nothing here ran on a physical device or a real server.
-Results of the final code (after the review fixes):
+Results of the final code (hermetic run on `2f42e4c`; live run on the commit after it, which only changes a test helper):
 
 | OS | Hermetic (`xcodebuild test`, unsigned) | Live UI + `BeanLogLiveTests` (beta build, ad-hoc signed) |
 |---|---|---|
-| 17.4 | 155 passed, 0 failed, 26 skipped | 17 passed, 0 failed, 6 skipped |
-| 18.2 | 155 passed, 0 failed, 26 skipped | 16 passed, 0 failed, 7 skipped (the recovery success test skips on the strong-password symptom, below) |
-| 26.3 | 155 passed, 0 failed, 26 skipped | 16 passed, 1 failed, 6 skipped: `testRecoveryRejections` hit an "Update Password?" card that the card matcher did not know yet; the matcher was widened afterwards and that test was **not re-run on 26.3**. The 26.3 run before the review fixes was fully green |
+| 17.4 | 159 passed, 0 failed, 27 skipped | 18 passed, 0 failed, 6 skipped |
+| 18.2 | 159 passed, 0 failed, 27 skipped | 16 passed, 0 failed, 8 skipped (the weak-password and the valid-code recovery tests skip on the iOS strong-password symptom, below) |
+| 26.3 | 159 passed, 0 failed, 27 skipped | 18 passed, 0 failed, 6 skipped |
 
 The skipped hermetic and live tests are environment gates (no backend configured, phase-orchestrated `BeanLogLiveTests` 410 cursor and
-restore R1-R3, the restore UI test needing the backup/restore hooks). The earlier iOS 17.4 blocker (failed-save ghost insert) is fixed on
-this line: `testFailedSaveLeavesNothingBehind` and `testPersistenceFailureNeitherAppliesPageNorAdvancesCursor` pass on 17.4.
-CI runs only the hermetic job, so none of the live results above are produced by CI.
+restore R1-R3, the restore UI test needing the backup/restore hooks); the two extra live skips on 18.2 are the measured symptom below.
+The earlier iOS 17.4 blocker (failed-save ghost insert) is fixed on this line: `testFailedSaveLeavesNothingBehind` and
+`testPersistenceFailureNeitherAppliesPageNorAdvancesCursor` pass on 17.4. CI runs only the hermetic job, so none of the live results above are
+produced by CI. Earlier runs of this line that were not green (a harness flake in the delete-account test on 26.3 and a `syncNow` wait that could not
+succeed after a revoked session) were fixed in the test helpers, not in the app, and re-run green.
 
 Covered through the real app (screens inspected): account deletion (secure entry, wrong password, empty field after reopening, account
-leaves the saved-accounts list), recovery code (invalid, expired, weak password on every OS; valid then sign-in and spent code on 17.4 and 26.3),
-account switching and cache isolation, sign-in, sign-out, revoked session, failed-save recovery, offline brew syncing once, timer across
+leaves the saved-accounts list), recovery code (invalid and expired on every OS; too-short password and valid-then-sign-in where the password field can be
+filled, spent code), account switching and cache isolation, sign-in, sign-out, revoked session, failed-save recovery, offline brew syncing once, timer across
 termination, exactly-once bag deduction including a lost sync answer (with and without the app terminated before the retry), empty and error
 states. Token rotation is exercised by `BeanLogLiveTests.testAccountsAndServersAreIsolatedAndRotationIsSerial` (no UI test: the access token lives 15 minutes).
 
 Findings:
 - **Fixed (product):** a refused Keychain write showed "The operation couldn't be completed. (BrewBench.BLKeychainStore.KeychainError error 0.)"
   on the sign-in form. It now shows Indonesian text; only a locked Keychain (-25308) says to unlock the phone, every other status (for example -34018,
-  missing entitlements) gets a neutral message. `testKeychainFailureAtSignInShowsOurWordingAndLeavesSignedOut` drives `BeanLogConnection.signIn`
-  with a refusing store and checks the shown text, that nothing signed in or was saved, and that the new server session was ended.
+  missing entitlements) gets a neutral message. Unknown errors on the sign-in form also get generic copy instead of the platform description.
+- **Fixed (product), failed local sign-in cleanup:** when the login succeeds but the session cannot be stored, the workspace store that this sign-in created is
+  removed (a store that already existed is never deleted), and the logout of the new server session is reported as confirmed only on a 2xx answer
+  (`LogoutOutcome`; a transport error or non-2xx is "unconfirmed"). Unit tests cover the store directory state for both cases and 2xx / non-2xx / transport failure.
+- **Follow-up, not built:** an unconfirmed logout is not retried. The device drops its tokens, so the server session stays until it expires or is revoked
+  from the web. A persistent retry (queue the revocation, retry with the refresh token) is out of scope for the beta; the user-facing error is unchanged.
 - **Test setup, not a defect:** a simulator build made with `CODE_SIGNING_ALLOWED=NO` has no entitlements and cannot use the Keychain, so sign-in
   fails there. Live UI runs need `CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-` (ad-hoc). Hermetic tests use an in-memory store and are unaffected.
-- **Test harness:** the iOS 26 password-manager card ("Save Password?" or "Update Password?") can arrive late and cover the app; it is dismissed only when its
-  title and its "Not Now" button are both present, so other system prompts are not dismissed silently. `goTab` fails with the tab's name; a tap on an
-  element at the very bottom edge missed on iOS 17.4, so the scroll helper keeps targets off the home indicator. The first full 17.4 run failed three tests
-  for harness reasons (onboarding test: the simulator was shut down so the pre-run uninstall did nothing; delete test: the button sat on the bottom edge;
-  recovery test: iOS pre-filled a strong password), all fixed and re-run green.
+- **Test harness:** the iOS 26 password-manager card ("Save Password?" or "Update Password?") can arrive late, can come twice in a row and covers the app; it is
+  dismissed until it is really gone (bounded, failing with its title) and only when its title and its "Not Now" button are both present, so other system prompts are
+  not dismissed silently. `goTab` fails with the tab's name; `syncNow` and the sheet waits use state predicates; a tap on an element at the very bottom edge
+  missed on iOS 17.4, so the scroll helper keeps targets off the home indicator. Fixed waits that remain are scenario durations or have no state to wait on.
 - **Not a defect:** `XCUIApplication.screenshot()` redacts secure fields, so XCTest images of the delete-password field are blank. A `simctl io screenshot`
   of the same state shows the dots (the field value is dots-only and the clear text appears nowhere in the accessibility tree).
-- **Automation limit, iOS 18.2:** after the first typed character the new-password recovery field stays in iOS "Automatic Strong Password" state and
-  XCUITest cannot enter a whole password (the app answers "too short", correctly). `testRecoveryRejections` runs on 18.x; only
-  `testRecoverySuccessAndSignInAfterwards` skips there, and only when the field holds fewer characters than were typed (reported in the skip reason).
+- **Automation limit, iOS 18.x (and sometimes 17.4):** after the first typed character the new-password recovery field can stay in iOS "Automatic Strong
+  Password" state and XCUITest cannot enter a whole password (the app answers "too short", correctly). The recovery form is submitted only when the typed
+  password is verified; a secure field that kept exactly one character of a longer password skips with the measured numbers, every other mismatch fails.
+  The invalid/expired-code test runs on every OS.
 - **Observation, not changed (follow-up for the product owner):** iOS treats the recovery-code field as a user name above the new-password field. It offers the
   previous recovery code as a "Suggested User Name", and on 26.3 it offered "Update Password?" for a credential whose user name was the recovery code. A one-time
   code in the Passwords app is confusing; consider `.textContentType(.oneTimeCode)` (or no content type) on the code field and re-check.
