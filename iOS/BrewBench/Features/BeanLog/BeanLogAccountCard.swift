@@ -214,7 +214,7 @@ struct BeanLogAccountCard: View {
             try await beanlog.signIn(server: effectiveServer, email: email, password: password)
             password = ""
         } catch {
-            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            self.error = L10n.BeanLog.shown(error)
         }
     }
 }

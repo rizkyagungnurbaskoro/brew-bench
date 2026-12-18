@@ -165,16 +165,54 @@ final class BetaAccountTests: XCTestCase {
         catch { XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.passwordTooShort) }
     }
 
-    /// BB-T3: a refused Keychain write (seen on a simulator build without entitlements) showed
-    /// "The operation couldn't be completed. (BrewBench.BLKeychainStore.KeychainError error 0.)" on the sign-in form.
-    func testKeychainFailureHasOurOwnWordingAndLeaksNoSystemText() {
-        for status in [OSStatus(-34018), OSStatus(-25308), OSStatus(-25293)] {
-            let error: Error = BLKeychainStore.KeychainError.status(status)
-            let shown = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            XCTAssertEqual(shown, L10n.BeanLog.keychainFailed)
-            XCTAssertFalse(shown.contains("operation couldn"), shown)
-            XCTAssertFalse(shown.contains("BLKeychainStore"), shown)
-            XCTAssertFalse(shown.contains(String(status)), "no raw status code shown")
+    /// A Keychain that refuses to store the session at sign-in (BB-T3: seen on a simulator build without entitlements).
+    private struct RefusingCredentialStore: BLCredentialStoring {
+        let status: OSStatus
+        func load(_ key: WorkspaceKey) -> BLTokens? { nil }
+        func save(_ tokens: BLTokens, for key: WorkspaceKey) throws { throw BLKeychainStore.KeychainError.status(status) }
+        func delete(_ key: WorkspaceKey) {}
+    }
+
+    /// Drives `BeanLogConnection.signIn` (the path behind the form) with a refusing Keychain: the text the form shows is
+    /// our own, and the phone stays signed out: no workspace, no registry entry, no stored tokens, and the new server
+    /// session is ended again.
+    func testKeychainFailureAtSignInShowsOurWordingAndLeavesSignedOut() async throws {
+        let cases: [(OSStatus, String)] = [
+            (-34018, L10n.BeanLog.keychainFailed),     // errSecMissingEntitlement (the simulator build without signing)
+            (-25293, L10n.BeanLog.keychainFailed),     // errSecAuthFailed
+            (-25308, L10n.BeanLog.keychainLocked),     // errSecInteractionNotAllowed: locked, so "unlock" is the right advice
+        ]
+        for (status, expected) in cases {
+            let defaults = UserDefaults(suiteName: "BetaAccountTests-kc-\(UUID().uuidString)")!
+            let base = FileManager.default.temporaryDirectory.appendingPathComponent("bb-beta-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+            let transport = StubTransport { [unowned self] req in
+                switch (req.httpMethod ?? "", req.url!.path) {
+                case ("POST", "/api/v1/auth/login"): return (200, self.login(account: "acc-kc", workspace: "ws-acc-kc"))
+                case ("POST", "/api/v1/auth/logout"): return (204, Data())
+                default: return (503, Data())
+                }
+            }
+            let registry = WorkspaceRegistry(defaults: defaults)
+            let connection = BeanLogConnection(registry: registry, credentials: RefusingCredentialStore(status: status),
+                                               transport: transport, storeBase: base, restore: false)
+            do {
+                try await connection.signIn(server: server, email: "acc-kc@example.test", password: "correct horse battery")
+                XCTFail("sign-in must fail when the Keychain refuses the session (status \(status))")
+            } catch {
+                let shown = L10n.BeanLog.shown(error)
+                XCTAssertEqual(shown, expected, "status \(status)")
+                XCTAssertFalse(shown.contains("operation couldn"), shown)
+                XCTAssertFalse(shown.contains("BLKeychainStore"), shown)
+                XCTAssertFalse(shown.contains(String(status)), "no raw status code shown")
+                if status != -25308 { XCTAssertFalse(shown.contains("Buka kunci"), "unlocking would not help: \(shown)") }
+            }
+            XCTAssertNil(connection.workspace, "still signed out (status \(status))")
+            XCTAssertNil(registry.active)
+            XCTAssertTrue(registry.known.isEmpty, "no saved account was created")
+            XCTAssertTrue(transport.requests.contains { $0.url?.path == "/api/v1/auth/logout" && $0.httpMethod == "POST" },
+                          "the server session that was just opened is ended again")
         }
     }
 

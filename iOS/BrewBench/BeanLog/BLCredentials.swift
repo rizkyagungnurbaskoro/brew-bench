@@ -33,10 +33,15 @@ struct BLKeychainStore: BLCredentialStoring {
     var service = (Bundle.main.bundleIdentifier ?? "com.kiigung.brewbench") + ".beanlog"
 
     /// A refused Keychain write. Shown to the person as our own wording, never as the system's
-    /// "The operation couldn't be completed (… error 0.)".
+    /// "The operation couldn't be completed (… error 0.)". Only a Keychain that is locked right now says "unlock the
+    /// phone"; every other status (for example -34018, missing entitlements, or -25293, authentication failed) gets the
+    /// generic wording, because unlocking would not help.
     enum KeychainError: Error, LocalizedError {
         case status(OSStatus)
-        var errorDescription: String? { L10n.BeanLog.keychainFailed }
+        var errorDescription: String? {
+            if case .status(let code) = self, code == errSecInteractionNotAllowed { return L10n.BeanLog.keychainLocked }
+            return L10n.BeanLog.keychainFailed
+        }
     }
 
     private func query(_ key: WorkspaceKey) -> [String: Any] {

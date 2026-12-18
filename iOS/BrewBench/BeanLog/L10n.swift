@@ -78,7 +78,11 @@ enum L10n {
         static let passwordTooCommon = "Password terlalu umum. Pilih yang lebih unik."
         static let passwordHasEmail = "Password tidak boleh memuat email."
         static let accountDisabled = "Akun ini dinonaktifkan. Hubungi pengelola beta."
-        static let keychainFailed = "Sesi tidak bisa disimpan di Keychain HP ini, jadi lo belum masuk. Buka kunci HP lalu coba lagi."
+        static let keychainFailed = "Sesi tidak bisa disimpan di Keychain HP ini, jadi lo belum masuk. Coba lagi, atau tutup lalu buka lagi app-nya."
+        /// Only for a Keychain that is locked right now (`errSecInteractionNotAllowed`).
+        static let keychainLocked = "HP lagi terkunci, jadi sesi belum bisa disimpan dan lo belum masuk. Buka kunci HP lalu coba lagi."
+        /// What a form shows for a thrown error: our own wording when it has one, never a bare system description of our types.
+        static func shown(_ error: Error) -> String { (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
         static let recoveryInvalid = "Kode pemulihan tidak valid, sudah dipakai, atau kedaluwarsa. Minta kode baru ke pengelola beta."
         static let quickAccessConnected = "Kopi dan bag dari BeanLog dipilih di tab Beans."
         static let exportBusy = "Server sedang menyiapkan ekspor lain. Tunggu sebentar lalu coba lagi."
