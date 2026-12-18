@@ -22,8 +22,13 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
             // Keep the field in the upper half of the screen, clear of the keyboard and its QuickType bar.
             var drags = 0
             while field.frame.maxY > app.frame.height * 0.5, drags < 6 {
-                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-                from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+                if app.keyboards.firstMatch.exists {
+                    // A flick on the keyboard does nothing: drag the content from its right margin (no buttons there).
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
+                        .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.1)))
+                } else {
+                    app.swipeUp()
+                }
                 drags += 1
             }
             field.tap()
