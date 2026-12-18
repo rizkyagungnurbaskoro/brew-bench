@@ -267,7 +267,8 @@ class LiveBetaUITestCase: XCTestCase {
             // The button reads "Sinkron..." and is disabled while a sync runs: wait for it to start (a very fast sync may
             // be over before we look, so this is bounded and best effort), then for it to finish. No fixed sleep.
             _ = waitUntil(b, "label == 'Sinkron...'", timeout: 1.5)
-            XCTAssertTrue(waitUntil(b, "isEnabled == true AND label != 'Sinkron...'", timeout: 30), "the sync finished")
+            // Only the label is the signal: after a revoked session the app keeps the button disabled ("session ended").
+            XCTAssertTrue(waitUntil(b, "label != 'Sinkron...'", timeout: 30), "the sync finished")
         }
         closeSheet(app)
     }
