@@ -141,9 +141,11 @@ class LiveBetaUITestCase: XCTestCase {
         // On iOS 26 the floating tab bar can report isSelected late; the next assertion checks the screen.
     }
 
+    /// Scrolls until the element can be tapped and is clear of the home indicator (an element on the very bottom edge
+    /// is reported hittable, but a tap there misses it on some iOS versions).
     func scrollTo(_ el: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) {
         var n = 0
-        while !(el.exists && el.isHittable) && n < maxSwipes { app.swipeUp(); n += 1 }
+        while !(el.exists && el.isHittable && el.frame.maxY < app.frame.height - 70) && n < maxSwipes { app.swipeUp(); n += 1 }
     }
 
     /// iOS offers to save the password after a sign-in (the card is hosted by a system process but is reachable

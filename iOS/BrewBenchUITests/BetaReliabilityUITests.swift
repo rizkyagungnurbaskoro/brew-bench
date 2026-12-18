@@ -45,6 +45,8 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
             if own.exists { own.tap() }
             break
         }
+        // iOS 17/18 pre-fill a highlighted strong password on focus and swallow typing; deleting it returns to normal entry.
+        if field.elementType == .secureTextField { field.typeText(XCUIKeyboardKey.delete.rawValue) }
         field.typeText(text)
     }
 
