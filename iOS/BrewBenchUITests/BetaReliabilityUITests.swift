@@ -73,20 +73,30 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         return false
     }
 
-    /// Types into an empty field and reports whether the field holds what was typed: a secure field must show one dot per
-    /// character (the symptom of the iOS 18 strong-password state is a single character), a plain field must start with the
-    /// text. Fields are never edited in place (a 48-character code fills the whole field, so a tap would land mid-text);
-    /// each attempt starts from a freshly opened sheet instead.
-    private func typeInto(_ field: XCUIElement, in app: XCUIApplication, _ text: String) -> Bool {
-        guard focus(field, in: app) else { return false }
+    /// What a typing attempt left in the field.
+    private struct Typed {
+        let expected: Int
+        let shown: Int          // characters in the field (one dot each for a secure field); -1 when the field never got focus
+        let secure: Bool
+        let ok: Bool            // a secure field shows one dot per character; a plain field starts with the text
+        /// The one symptom that may be skipped on: a secure field that kept exactly one character of a longer password
+        /// (the iOS strong-password autofill state seen on iOS 18 simulators). Any other mismatch is a failure.
+        var isStrongPasswordSymptom: Bool { secure && !ok && expected > 1 && shown == 1 }
+    }
+
+    /// Types into an empty field; never edits in place (a 48-character code fills the whole field, so a tap would land
+    /// mid-text), each attempt starts from a freshly opened sheet instead.
+    private func typeInto(_ field: XCUIElement, in app: XCUIApplication, _ text: String) -> Typed {
         let secure = field.elementType == .secureTextField
+        guard focus(field, in: app) else { return Typed(expected: text.count, shown: -1, secure: secure, ok: false) }
         // iOS 17/18 pre-fill a highlighted strong password on focus and swallow typing; deleting it returns to normal entry.
         if secure { field.typeText(XCUIKeyboardKey.delete.rawValue) }
         field.typeText(text)
-        let value = (field.value as? String) ?? ""
+        var value = (field.value as? String) ?? ""
+        if value == pwPlaceholder || value == codePlaceholder { value = "" }   // an empty field reports its placeholder
         let ok = secure ? value.count == text.count : value.hasPrefix(String(text.prefix(5)))
         if !ok { print("TYPE-MISMATCH \(field.identifier): expected \(text.count) characters, field shows \(value.count)") }
-        return ok
+        return Typed(expected: text.count, shown: value.count, secure: secure, ok: ok)
     }
 
     // MARK: recovery code
@@ -100,17 +110,45 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         XCTAssertTrue(app.textFields["beanlog.recovery.code"].waitForExistence(timeout: 5))
     }
 
-    /// Returns false when the password field did not take the typed password.
-    @discardableResult
-    private func redeemAttempt(_ app: XCUIApplication, token: String, password: String, reopen: Bool) -> Bool {
+    private enum PasswordCheck {
+        case nonEmpty   // the password is not what the step tests (an invalid or expired code): it only has to enable the button
+        case exact      // the step tests this very password: the field must show one dot per typed character
+    }
+
+    private enum Redeem {
+        case submitted
+        case notSubmitted(Typed)
+    }
+
+    /// Opens a fresh form, types the code and the password, and taps Redeem **only if both typing checks passed**. A code
+    /// that was not typed completely fails the test right there. A password that failed an `.exact` check is returned to
+    /// the caller (which skips on the one known symptom and fails otherwise); nothing is submitted in either case, so a
+    /// valid recovery code is never spent by a half-typed request.
+    private func redeemAttempt(_ app: XCUIApplication, token: String, password: String, check: PasswordCheck, reopen: Bool) -> Redeem {
         freshRecoveryForm(app, reopen: reopen)
-        let codeOK = typeInto(app.textFields["beanlog.recovery.code"], in: app, token)
-        let pwOK = typeInto(app.secureTextFields["beanlog.recovery.password"], in: app, password)
-        XCTAssertTrue(codeOK, "the recovery code was typed completely")
+        let code = typeInto(app.textFields["beanlog.recovery.code"], in: app, token)
+        XCTAssertTrue(code.ok, "the recovery code was typed completely (\(code.shown) of \(code.expected) characters); nothing was submitted")
+        let pw = typeInto(app.secureTextFields["beanlog.recovery.password"], in: app, password)
+        switch check {
+        case .nonEmpty:
+            XCTAssertGreaterThan(pw.shown, 0, "the password field took no characters; nothing was submitted")
+        case .exact:
+            if !pw.ok { return .notSubmitted(pw) }
+        }
         let redeem = app.buttons["beanlog.recovery.redeem"]
         scrollTo(redeem, in: app)
         redeem.tap()
-        return pwOK
+        return .submitted
+    }
+
+    /// An `.exact` attempt that must have been submitted: the one known autofill symptom skips (with the measured
+    /// numbers), every other mismatch fails.
+    private func requireSubmitted(_ result: Redeem, _ what: String) throws {
+        guard case .notSubmitted(let typed) = result else { return }
+        if typed.isStrongPasswordSymptom {
+            throw XCTSkip("\(what): the new-password field kept \(typed.shown) of \(typed.expected) typed characters (iOS strong-password autofill state, seen on iOS 18 simulators); nothing was submitted")
+        }
+        XCTFail("\(what): the password field shows \(typed.shown) of \(typed.expected) typed characters and that is not the known autofill symptom; nothing was submitted")
     }
 
     /// The previous attempt's error stays on screen until the next answer replaces it: wait for the expected text.
@@ -120,36 +158,41 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
                       "\(why): expected \"\(fragment)\", saw \"\(e.exists ? e.label : "no error")\"")
     }
 
-    /// Runs on every iOS version: invalid, expired and too-short-password attempts are refused in our own words.
-    func testRecoveryRejections() throws {
-        try XCTSkipIf(weakToken.isEmpty || expiredToken.isEmpty, "needs the recovery tokens (_RECOVERY_EXPIRED, _RECOVERY_WEAK)")
+    /// Runs on every iOS version: an invalid code and an expired code are refused in our own words. The password is not
+    /// what these steps test, so it only has to be non-empty; the code must have been typed completely.
+    func testRecoveryRejectsInvalidAndExpiredCodes() throws {
+        try XCTSkipIf(expiredToken.isEmpty, "needs the recovery token _RECOVERY_EXPIRED")
         let app = launch(reset: true)
 
-        // 1. Invalid code: our own words, nothing changed.
-        redeemAttempt(app, token: "blrc_" + String(repeating: "x", count: 43), password: "Recovered-\(run)-Brew-12345", reopen: false)
+        // Invalid code: our own words, nothing changed.
+        try requireSubmitted(redeemAttempt(app, token: "blrc_" + String(repeating: "x", count: 43), password: "Recovered-\(run)-Brew-12345", check: .nonEmpty, reopen: false), "invalid code")
         expectError(app, "Kode pemulihan tidak valid", "invalid code")
         XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
         shot(app, "rc01-invalid-code")
 
-        // 2. Expired code (issued with 1 minute on the same machine as the server; wait until it really is).
+        // Expired code (issued with 1 minute on the same machine as the server; wait until it really is).
         let wait = expiredIssued + 70 - Date().timeIntervalSince1970
         if wait > 0 { sleep(UInt32(wait.rounded(.up))) }
-        redeemAttempt(app, token: expiredToken, password: "Recovered-\(run)-Brew-12345", reopen: true)
+        try requireSubmitted(redeemAttempt(app, token: expiredToken, password: "Recovered-\(run)-Brew-12345", check: .nonEmpty, reopen: true), "expired code")
         expectError(app, "Kode pemulihan tidak valid", "expired code is refused the same way")
         XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
         shot(app, "rc02-expired-code")
+    }
 
-        // 3. A valid code with a too-short password: refused, and the code is not spent (the server checks the code first,
-        // so this answer also proves the code was typed correctly). Whatever the password field kept is still too short.
-        redeemAttempt(app, token: weakToken, password: "short", reopen: true)
+    /// A valid code with a too-short password is refused and the code is not spent. The server checks the code first, so
+    /// this answer also proves the code was typed correctly. The five-character `short` must really have been entered
+    /// before anything is submitted; where iOS 18's autofill state keeps only one character the test skips (measured).
+    func testRecoveryRejectsAWeakPassword() throws {
+        try XCTSkipIf(weakToken.isEmpty, "needs the recovery token _RECOVERY_WEAK")
+        let app = launch(reset: true)
+        try requireSubmitted(redeemAttempt(app, token: weakToken, password: "short", check: .exact, reopen: false), "weak password")
         expectError(app, "terlalu pendek", "weak password")
         XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
         shot(app, "rc03-weak-password")
     }
 
     /// A valid code with a good password replaces the password; the code works once; then sign-in with the new password.
-    /// Skipped only when the password field demonstrably did not take the typed password (the iOS 18 simulator symptom),
-    /// not on an OS version alone.
+    /// Skipped only on the measured iOS strong-password symptom, never on an OS version, and never after submitting.
     func testRecoverySuccessAndSignInAfterwards() throws {
         try XCTSkipIf(emailD.isEmpty || validToken.isEmpty, "needs _EMAIL4/_PASSWORD4 and _RECOVERY_VALID")
         let newPassword = "Recovered-\(run)-\(UUID().uuidString.prefix(8))-Brew"
@@ -158,11 +201,7 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         let pw = app.secureTextFields["beanlog.recovery.password"]
 
         // Valid code, good password: done, the fields are cleared.
-        let typed = redeemAttempt(app, token: validToken, password: newPassword, reopen: false)
-        if !typed {
-            let shown = (pw.value as? String)?.count ?? 0
-            throw XCTSkip("the new-password field kept \(shown) of \(newPassword.count) typed characters (iOS strong-password autofill state, seen on iOS 18 simulators); XCUITest cannot enter this password here")
-        }
+        try requireSubmitted(redeemAttempt(app, token: validToken, password: newPassword, check: .exact, reopen: false), "valid code")
         let done = app.staticTexts["beanlog.recovery.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 15), "password replaced")
         XCTAssertFalse(app.staticTexts["beanlog.error"].exists, "no stale error next to the success text")
@@ -171,7 +210,7 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         shot(app, "rc04-recovered")
 
         // The code works once.
-        redeemAttempt(app, token: validToken, password: newPassword, reopen: true)
+        try requireSubmitted(redeemAttempt(app, token: validToken, password: newPassword, check: .exact, reopen: true), "spent code")
         expectError(app, "Kode pemulihan tidak valid", "a spent code is refused")
 
         // The server: the old password is gone, the new one works.
