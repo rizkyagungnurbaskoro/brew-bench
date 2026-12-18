@@ -340,8 +340,16 @@ final class BetaAcceptanceUITests: LiveBetaUITestCase {
         let resend = app.buttons["restore.resend"]
         XCTAssertTrue(resend.waitForExistence(timeout: 5))
         resend.tap()
-        sleep(3)
+        // The resend is accepted locally at once (the brew leaves the missing list: its button goes away); the push to the
+        // server runs in the background, so poll the bag until the one deduction shows instead of sleeping a fixed 3 s.
+        XCTAssertTrue(waitUntil(resend, "exists == false", timeout: 10), "the resend was accepted: the brew left the missing list")
         shot(app, "r03-after-resend")
+        let pushDeadline = Date().addingTimeInterval(60)
+        while Date() < pushDeadline {
+            let (_, now) = try desk("GET", "/bags/\(bagID)")
+            if now["remaining_weight_mg"] as? Int == 230_000 { break }
+            sleep(1)   // poll interval of a server-state wait, not a fixed delay
+        }
 
         // The brew was never invented or duplicated: one brew, one deduction, nothing without the user's choice.
         let (_, after) = try desk("GET", "/bags/\(bagID)")
