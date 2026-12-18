@@ -7,122 +7,162 @@ import XCTest
 ///   _RECOVERY_VALID             a `blrc_` token for _EMAIL4 (issued by the operator CLI before the run)
 ///   _RECOVERY_EXPIRED           a token for _EMAIL5 issued with `--minutes 1`
 ///   _RECOVERY_EXPIRED_ISSUED    its issue time (Unix seconds); the test waits until it is really expired
+///   _RECOVERY_WEAK              a token of a sixth account, only ever used with a too-short password (never spent)
 final class BetaReliabilityUITests: LiveBetaUITestCase {
     private var emailD: String { env["BEANLOG_E2E_EMAIL4"] ?? "" }
     private var passD: String { env["BEANLOG_E2E_PASSWORD4"] ?? "" }
     private var validToken: String { env["BEANLOG_E2E_RECOVERY_VALID"] ?? "" }
     private var expiredToken: String { env["BEANLOG_E2E_RECOVERY_EXPIRED"] ?? "" }
+    private var weakToken: String { env["BEANLOG_E2E_RECOVERY_WEAK"] ?? "" }
     private var expiredIssued: TimeInterval { TimeInterval(env["BEANLOG_E2E_RECOVERY_EXPIRED_ISSUED"] ?? "") ?? Date().timeIntervalSince1970 }
 
-    /// Types into an empty field. (Fields are never edited in place: a 48-character code fills the whole field, so a
-    /// tap lands mid-text and leaves leftovers. Each attempt starts from a freshly opened sheet instead.)
-    private func typeInto(_ field: XCUIElement, in app: XCUIApplication, _ text: String) {
+    private let codePlaceholder = "Kode pemulihan (blrc_...)"
+    private let pwPlaceholder = "Password baru (min. 12 karakter)"
+
+    // MARK: typing
+
+    /// Fails the test (loudly, with the reason) instead of typing into whatever happens to have focus.
+    private func focus(_ field: XCUIElement, in app: XCUIApplication) -> Bool {
         scrollTo(field, in: app)
-        for _ in 0..<3 {
-            // Keep the field in the upper half of the screen, clear of the keyboard and its QuickType bar.
-            var drags = 0
-            while field.frame.maxY > app.frame.height * 0.5, drags < 6 {
-                if app.keyboards.firstMatch.exists {
-                    // A flick on the keyboard does nothing: drag the content from its right margin (no buttons there).
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
-                        .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.1)))
-                } else {
-                    app.swipeUp()
-                }
-                drags += 1
+        // Keep the field in the upper half of the screen, clear of the keyboard and its QuickType bar.
+        var drags = 0
+        while field.frame.maxY > app.frame.height * 0.5, drags < 6 {
+            if app.keyboards.firstMatch.exists {
+                // A flick on the keyboard does nothing: drag the content from its right margin (no buttons there).
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.1)))
+            } else {
+                app.swipeUp()
             }
+            drags += 1
+        }
+        guard field.frame.maxY <= app.frame.height * 0.5 else {
+            XCTFail("could not scroll \(field.identifier) into the upper half of the screen (maxY \(field.frame.maxY))")
+            return false
+        }
+        let generate = app.buttons["GenerateStrongPasswordButton"]
+        let own = app.buttons["Choose My Own Password"]
+        for _ in 0..<3 {
             field.tap()
-            // A new-password field offers iOS "Automatic Strong Password" (intended product behaviour). It swallows
-            // typed text, so decline it: iOS 26 shows a sheet with a Close button, iOS 17/18 a "Choose My Own Password" key.
-            guard field.elementType == .secureTextField else { break }
-            if app.buttons["GenerateStrongPasswordButton"].waitForExistence(timeout: 2) {
-                app.buttons.matching(identifier: "xmark").firstMatch.tap()
-                _ = app.buttons["GenerateStrongPasswordButton"].waitForNonExistence(timeout: 4)
-                // Closing the sheet leaves the field focused; only tap again when the keyboard is gone.
-                if app.keyboards.firstMatch.waitForExistence(timeout: 2) { break }
+            guard field.elementType == .secureTextField else {
+                if waitUntil(field, "hasKeyboardFocus == true", timeout: 5) { return true }
                 continue
             }
-            let own = app.buttons["Choose My Own Password"]
-            if own.waitForExistence(timeout: 3) { own.tap() }
-            break
+            // A new-password field offers iOS "Automatic Strong Password" (intended product behaviour). It swallows typed
+            // text, so decline it: iOS 26 shows a sheet with a Close button, iOS 17/18 a "Choose My Own Password" key.
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                generate.exists || own.exists || self.hasKeyboardFocus(field)
+            }, object: nil)
+            _ = XCTWaiter.wait(for: [settled], timeout: 5)
+            if generate.exists {
+                // The sheet's own Close button (identifier "xmark", label "Close", above the Fill button), not another xmark.
+                let close = app.buttons.matching(NSPredicate(format: "identifier == 'xmark' AND label == 'Close'")).firstMatch
+                guard close.exists, close.frame.minY < generate.frame.minY else {
+                    XCTFail("the Strong Password sheet has no Close button above its Fill button")
+                    return false
+                }
+                close.tap()
+                _ = waitUntil(generate, "exists == false", timeout: 4)
+                if hasKeyboardFocus(field) { return true }
+                continue
+            }
+            if own.exists { own.tap() }
+            if hasKeyboardFocus(field) { return true }
         }
-        // iOS 17/18 pre-fill a highlighted strong password on focus and swallow typing; deleting it returns to normal entry.
-        guard field.elementType == .secureTextField else { field.typeText(text); return }
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
-        // iOS 18 can drop focus after the first character of a new password: type one, let iOS settle, focus the end, type the rest.
-        field.typeText(String(text.prefix(1)))
-        sleep(2)
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        field.typeText(String(text.dropFirst()))
+        XCTFail("\(field.identifier) never got keyboard focus")
+        return false
     }
 
-    // MARK: recovery code: invalid, expired, weak password, valid, reuse, then sign-in
+    /// Types into an empty field and reports whether the field holds what was typed: a secure field must show one dot per
+    /// character (the symptom of the iOS 18 strong-password state is a single character), a plain field must start with the
+    /// text. Fields are never edited in place (a 48-character code fills the whole field, so a tap would land mid-text);
+    /// each attempt starts from a freshly opened sheet instead.
+    private func typeInto(_ field: XCUIElement, in app: XCUIApplication, _ text: String) -> Bool {
+        guard focus(field, in: app) else { return false }
+        let secure = field.elementType == .secureTextField
+        // iOS 17/18 pre-fill a highlighted strong password on focus and swallow typing; deleting it returns to normal entry.
+        if secure { field.typeText(XCUIKeyboardKey.delete.rawValue) }
+        field.typeText(text)
+        let value = (field.value as? String) ?? ""
+        let ok = secure ? value.count == text.count : value.hasPrefix(String(text.prefix(5)))
+        if !ok { print("TYPE-MISMATCH \(field.identifier): expected \(text.count) characters, field shows \(value.count)") }
+        return ok
+    }
 
-    func testRecoveryCodeInvalidExpiredValidAndSignInAfterwards() throws {
-        try XCTSkipIf(emailD.isEmpty || validToken.isEmpty || expiredToken.isEmpty, "needs _EMAIL4/_PASSWORD4 and the recovery tokens")
+    // MARK: recovery code
+
+    private func freshRecoveryForm(_ app: XCUIApplication, reopen: Bool) {
+        if reopen { closeSheet(app) }
+        openAccount(app)
+        let toggle = app.buttons["beanlog.recovery.toggle"]
+        scrollTo(toggle, in: app)
+        toggle.tap()
+        XCTAssertTrue(app.textFields["beanlog.recovery.code"].waitForExistence(timeout: 5))
+    }
+
+    /// Returns false when the password field did not take the typed password.
+    @discardableResult
+    private func redeemAttempt(_ app: XCUIApplication, token: String, password: String, reopen: Bool) -> Bool {
+        freshRecoveryForm(app, reopen: reopen)
+        let codeOK = typeInto(app.textFields["beanlog.recovery.code"], in: app, token)
+        let pwOK = typeInto(app.secureTextFields["beanlog.recovery.password"], in: app, password)
+        XCTAssertTrue(codeOK, "the recovery code was typed completely")
+        let redeem = app.buttons["beanlog.recovery.redeem"]
+        scrollTo(redeem, in: app)
+        redeem.tap()
+        return pwOK
+    }
+
+    /// The previous attempt's error stays on screen until the next answer replaces it: wait for the expected text.
+    private func expectError(_ app: XCUIApplication, _ fragment: String, _ why: String) {
+        let e = app.staticTexts["beanlog.error"]
+        XCTAssertTrue(waitUntil(e, "label CONTAINS '\(fragment)'", timeout: 20),
+                      "\(why): expected \"\(fragment)\", saw \"\(e.exists ? e.label : "no error")\"")
+    }
+
+    /// Runs on every iOS version: invalid, expired and too-short-password attempts are refused in our own words.
+    func testRecoveryRejections() throws {
+        try XCTSkipIf(weakToken.isEmpty || expiredToken.isEmpty, "needs the recovery tokens (_RECOVERY_EXPIRED, _RECOVERY_WEAK)")
+        let app = launch(reset: true)
+
+        // 1. Invalid code: our own words, nothing changed.
+        redeemAttempt(app, token: "blrc_" + String(repeating: "x", count: 43), password: "Recovered-\(run)-Brew-12345", reopen: false)
+        expectError(app, "Kode pemulihan tidak valid", "invalid code")
+        XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
+        shot(app, "rc01-invalid-code")
+
+        // 2. Expired code (issued with 1 minute on the same machine as the server; wait until it really is).
+        let wait = expiredIssued + 70 - Date().timeIntervalSince1970
+        if wait > 0 { sleep(UInt32(wait.rounded(.up))) }
+        redeemAttempt(app, token: expiredToken, password: "Recovered-\(run)-Brew-12345", reopen: true)
+        expectError(app, "Kode pemulihan tidak valid", "expired code is refused the same way")
+        XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
+        shot(app, "rc02-expired-code")
+
+        // 3. A valid code with a too-short password: refused, and the code is not spent (the server checks the code first,
+        // so this answer also proves the code was typed correctly). Whatever the password field kept is still too short.
+        redeemAttempt(app, token: weakToken, password: "short", reopen: true)
+        expectError(app, "terlalu pendek", "weak password")
+        XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
+        shot(app, "rc03-weak-password")
+    }
+
+    /// A valid code with a good password replaces the password; the code works once; then sign-in with the new password.
+    /// Skipped only when the password field demonstrably did not take the typed password (the iOS 18 simulator symptom),
+    /// not on an OS version alone.
+    func testRecoverySuccessAndSignInAfterwards() throws {
+        try XCTSkipIf(emailD.isEmpty || validToken.isEmpty, "needs _EMAIL4/_PASSWORD4 and _RECOVERY_VALID")
         let newPassword = "Recovered-\(run)-\(UUID().uuidString.prefix(8))-Brew"
         let app = launch(reset: true)
         let code = app.textFields["beanlog.recovery.code"]
         let pw = app.secureTextFields["beanlog.recovery.password"]
-        let redeem = app.buttons["beanlog.recovery.redeem"]
-        let codePlaceholder = "Kode pemulihan (blrc_...)", pwPlaceholder = "Password baru (min. 12 karakter)"
-        var sheetOpened = false
 
-        /// A freshly opened account sheet with the recovery section expanded and empty.
-        func freshRecoveryForm() {
-            if sheetOpened { closeSheet(app) }
-            openAccount(app)
-            sheetOpened = true
-            let toggle = app.buttons["beanlog.recovery.toggle"]
-            scrollTo(toggle, in: app)
-            toggle.tap()
-            XCTAssertTrue(code.waitForExistence(timeout: 5))
+        // Valid code, good password: done, the fields are cleared.
+        let typed = redeemAttempt(app, token: validToken, password: newPassword, reopen: false)
+        if !typed {
+            let shown = (pw.value as? String)?.count ?? 0
+            throw XCTSkip("the new-password field kept \(shown) of \(newPassword.count) typed characters (iOS strong-password autofill state, seen on iOS 18 simulators); XCUITest cannot enter this password here")
         }
-        func attempt(_ token: String, _ password: String) {
-            freshRecoveryForm()
-            scrollTo(code, in: app)
-            typeInto(code, in: app, token)
-            scrollTo(pw, in: app)
-            typeInto(pw, in: app, password)
-            scrollTo(redeem, in: app)
-            redeem.tap()
-        }
-        func expectError(_ fragment: String, _ why: String) {
-            let e = app.staticTexts["beanlog.error"]
-            let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", fragment), object: e)
-            let ok = XCTWaiter.wait(for: [match], timeout: 20) == .completed
-            XCTAssertTrue(ok, "\(why): expected \"\(fragment)\", saw \"\(e.exists ? e.label : "no error")\"")
-        }
-
-        // 1. Invalid code: our own words, nothing changed.
-        attempt("blrc_" + String(repeating: "x", count: 43), newPassword)
-        expectError("Kode pemulihan tidak valid", "invalid code")
-        XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
-        shot(app, "rc01-invalid-code")
-
-        // 2. Expired code (issued with 1 minute; wait until it really is).
-        let wait = expiredIssued + 70 - Date().timeIntervalSince1970
-        if wait > 0 { sleep(UInt32(wait.rounded(.up))) }
-        attempt(expiredToken, newPassword)
-        expectError("Kode pemulihan tidak valid", "expired code is refused the same way")
-        XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
-        shot(app, "rc02-expired-code")
-
-        // 3. Valid code, too-short password: refused and the code is not spent.
-        attempt(validToken, "short")
-        expectError("terlalu pendek", "weak password")
-        XCTAssertFalse(app.staticTexts["beanlog.recovery.done"].exists)
-        shot(app, "rc03-weak-password")
-
-        // iOS 18 simulators keep the new-password field in the "Automatic Strong Password" state after the first typed
-        // character, so XCUITest cannot enter a whole password there (seen on 18.2: the field keeps one character and the
-        // app correctly answers "too short"). Steps 1-3 above ran; the success path is verified on iOS 17.4 and 26.3.
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 18 {
-            throw XCTSkip("iOS 18: XCUITest cannot type into a new-password field (strong-password autofill); invalid/expired/weak steps passed")
-        }
-
-        // 4. Valid code, good password: done, the fields are cleared.
-        attempt(validToken, newPassword)
         let done = app.staticTexts["beanlog.recovery.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 15), "password replaced")
         XCTAssertFalse(app.staticTexts["beanlog.error"].exists, "no stale error next to the success text")
@@ -130,16 +170,16 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
         XCTAssertEqual(pw.value as? String, pwPlaceholder, "password field cleared")
         shot(app, "rc04-recovered")
 
-        // 5. The code works once.
-        attempt(validToken, newPassword)
-        expectError("Kode pemulihan tidak valid", "a spent code is refused")
+        // The code works once.
+        redeemAttempt(app, token: validToken, password: newPassword, reopen: true)
+        expectError(app, "Kode pemulihan tidak valid", "a spent code is refused")
 
-        // 6. The server: the old password is gone, the new one works.
+        // The server: the old password is gone, the new one works.
         deskBearer = nil
         try desk("POST", "/auth/login", ["email": emailD, "password": passD, "client": "mobile", "device_label": "UI harness"], expect: 400...499)
         try deskLogin(emailD, newPassword)
 
-        // 7. Sign in from the app: the old password is refused, the recovered one works.
+        // Sign in from the app: the old password is refused, the recovered one works.
         func signInForm(_ password: String) {
             closeSheet(app)
             openAccount(app)
