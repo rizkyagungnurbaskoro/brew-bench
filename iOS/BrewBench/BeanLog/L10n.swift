@@ -78,6 +78,7 @@ enum L10n {
         static let passwordTooCommon = "Password terlalu umum. Pilih yang lebih unik."
         static let passwordHasEmail = "Password tidak boleh memuat email."
         static let accountDisabled = "Akun ini dinonaktifkan. Hubungi pengelola beta."
+        static let keychainFailed = "Sesi tidak bisa disimpan di Keychain HP ini, jadi lo belum masuk. Buka kunci HP lalu coba lagi."
         static let recoveryInvalid = "Kode pemulihan tidak valid, sudah dipakai, atau kedaluwarsa. Minta kode baru ke pengelola beta."
         static let quickAccessConnected = "Kopi dan bag dari BeanLog dipilih di tab Beans."
         static let exportBusy = "Server sedang menyiapkan ekspor lain. Tunggu sebentar lalu coba lagi."

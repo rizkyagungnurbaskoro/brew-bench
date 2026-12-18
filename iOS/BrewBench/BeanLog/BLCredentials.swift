@@ -32,7 +32,12 @@ struct BLKeychainStore: BLCredentialStoring {
     /// existing items), and a development build (another bundle id) never shares a service.
     var service = (Bundle.main.bundleIdentifier ?? "com.kiigung.brewbench") + ".beanlog"
 
-    enum KeychainError: Error { case status(OSStatus) }
+    /// A refused Keychain write. Shown to the person as our own wording, never as the system's
+    /// "The operation couldn't be completed (… error 0.)".
+    enum KeychainError: Error, LocalizedError {
+        case status(OSStatus)
+        var errorDescription: String? { L10n.BeanLog.keychainFailed }
+    }
 
     private func query(_ key: WorkspaceKey) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

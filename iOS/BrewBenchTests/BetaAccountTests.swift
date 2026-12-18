@@ -165,6 +165,19 @@ final class BetaAccountTests: XCTestCase {
         catch { XCTAssertEqual((error as? LocalizedError)?.errorDescription, L10n.BeanLog.passwordTooShort) }
     }
 
+    /// BB-T3: a refused Keychain write (seen on a simulator build without entitlements) showed
+    /// "The operation couldn't be completed. (BrewBench.BLKeychainStore.KeychainError error 0.)" on the sign-in form.
+    func testKeychainFailureHasOurOwnWordingAndLeaksNoSystemText() {
+        for status in [OSStatus(-34018), OSStatus(-25308), OSStatus(-25293)] {
+            let error: Error = BLKeychainStore.KeychainError.status(status)
+            let shown = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            XCTAssertEqual(shown, L10n.BeanLog.keychainFailed)
+            XCTAssertFalse(shown.contains("operation couldn"), shown)
+            XCTAssertFalse(shown.contains("BLKeychainStore"), shown)
+            XCTAssertFalse(shown.contains(String(status)), "no raw status code shown")
+        }
+    }
+
     // MARK: Export errors and late writes (final contract)
 
     func testExportBusyAndTooLargeHaveActionableLocalizedMessages() async throws {
