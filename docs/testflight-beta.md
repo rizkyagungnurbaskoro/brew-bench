@@ -103,7 +103,7 @@ never installed on any device.
 6. Create the reviewer account (section 4), fill review notes, add testers (external testing needs a Beta App Review).
 7. Before inviting anyone, confirm the BeanLog server has the account deletion and recovery endpoints deployed
    (`docs/contracts/beta-account-api.md`), backups, and the `BEANLOG_FORWARDED_ALLOW_IPS` setting.
-8. Decide whether to keep `Server/Package.resolved` out of Git (see `docs/beanlog-integration.md` note on H-5).
+8. `Server/Package.resolved` is tracked and was resolved using the existing Swift 6.0 CI toolchain; no Swift 6.2 upgrade is part of this beta. See the H-5 note in `docs/beanlog-integration.md`.
 
 ## 8. Not verified
 

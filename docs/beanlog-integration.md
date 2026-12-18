@@ -323,10 +323,10 @@ BeanLog repository, `docs/personal-alpha.md` §5.
   fault proxy and a disposable BeanLog; the proxy's `POST /__proxy/hook?name=backup|restore` (header `X-Hook-Token` = `BB_PROXY_HOOK_TOKEN`, required) runs host scripts
   named by `BB_PROXY_HOOK_BACKUP` / `_RESTORE`). `-bbFailSaves N` (Debug only) makes the next N local saves
   fail for the failed-save UI test.
-- **H-5 (`Server/Package.resolved`) is not tracked on purpose**: the lockfile on the owner's Mac pins
-  swift-nio 2.105, swift-asn1, swift-certificates (tools-version 6.1) and swift-configuration (6.2), which
-  the CI container `swift:6.0-jammy` cannot build, and tracking it would also collide with the owner's untracked copy on
-  merge. Decide separately: generate a lockfile with the CI toolchain, or raise the CI image first.
+- **H-5 (`Server/Package.resolved`)**: the Server lockfile is tracked and resolved with the existing
+  `swift:6.0-jammy` CI toolchain. This pins the server dependency graph without requiring a Swift 6.2
+  toolchain upgrade. `Shared` has no external dependencies, and iOS uses only the local `Shared` package,
+  so neither needs a separate resolved file.
 - `iOS/BrewBenchTests/Resources/ws7d_workspace.store` was inspected (copy, read-only): synthetic names only
   ("Kopi Sintetis Satu", "Roaster Uji", fake host `beanlog.fixture`), no e-mail addresses or tokens.
 - **Saved brew is final**: the unfinished-timer entry is cleared in the same step as the successful local commit, and the
