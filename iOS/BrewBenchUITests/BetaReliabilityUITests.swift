@@ -47,8 +47,13 @@ final class BetaReliabilityUITests: LiveBetaUITestCase {
             break
         }
         // iOS 17/18 pre-fill a highlighted strong password on focus and swallow typing; deleting it returns to normal entry.
-        if field.elementType == .secureTextField { field.typeText(XCUIKeyboardKey.delete.rawValue) }
-        field.typeText(text)
+        guard field.elementType == .secureTextField else { field.typeText(text); return }
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        // iOS 18 can drop focus after the first character of a new password: type one, let iOS settle, focus the end, type the rest.
+        field.typeText(String(text.prefix(1)))
+        sleep(2)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        field.typeText(String(text.dropFirst()))
     }
 
     // MARK: recovery code: invalid, expired, weak password, valid, reuse, then sign-in
