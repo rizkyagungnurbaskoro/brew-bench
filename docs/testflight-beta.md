@@ -161,3 +161,10 @@ Findings:
   code in the Passwords app is confusing; consider `.textContentType(.oneTimeCode)` (or no content type) on the code field and re-check.
 - **Observation, not changed:** Keychain read failures and a refresh-token save failure are still silent (the session just shows as ended).
 - Account tokens and passwords used in the runs were synthetic and are not recorded here.
+
+### 9.1 Review-fix addendum (2026-12-19)
+
+The candidate head moved from `5f08bc8` to `1b3d7ca`. Nothing above was rewritten.
+
+- **BB-T3 round 4:** R2 now checks that the recovery code field holds the exact whole code typed (`31e82aa`). R3 waits on the UI and the server after Resend, with a bounded wait instead of a fixed sleep (`1db625e`). The recovery tests passed on iOS 17.4 and 26.3. On 18.2 they skip on the known strong-password symptom. R3 was not executed because the restore test skips in this environment. A Codex static check returned APPROVE.
+- **Lockfile:** `Server/Package.resolved` is authoritative in CI and the Dockerfile (`d18725c`) and in the agent notes (`1b3d7ca`). The `swift:6.0-jammy` resolve was unchanged; Shared 6/6, Server 18/18, release build and image OK.
