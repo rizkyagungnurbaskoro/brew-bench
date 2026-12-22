@@ -11,13 +11,11 @@ final class SyncService: ObservableObject {
 
     private var context: ModelContext?
     private weak var app: AppState?
-    private weak var engineStore: EngineStore?
     private var pending: Task<Void, Never>?
 
-    func attach(context: ModelContext, app: AppState, engineStore: EngineStore) {
+    func attach(context: ModelContext, app: AppState) {
         self.context = context
         self.app = app
-        self.engineStore = engineStore
     }
 
     /// Tunda sebentar supaya beberapa perubahan beruntun jadi satu sync.
@@ -33,14 +31,6 @@ final class SyncService: ObservableObject {
     func syncIfPossible() async {
         guard let app, app.isLoggedIn else { return }
         await sync()
-    }
-
-    func refreshEngine() async {
-        guard let app, let engineStore else { return }
-        let client = APIClient(baseURL: app.serverURL, token: app.token)
-        if let dto: EngineDTO = try? await client.get("engine") {
-            engineStore.adopt(script: dto.script)
-        }
     }
 
     func sync() async {
@@ -141,7 +131,6 @@ final class SyncService: ObservableObject {
             markEverythingDirty()
             app.lastSync = nil
             await sync()
-            await refreshEngine()
             return nil
         } catch {
             return error.localizedDescription

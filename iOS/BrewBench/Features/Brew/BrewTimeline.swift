@@ -24,6 +24,13 @@ struct BrewTimeline {
         return i == steps.count - 1
     }
 
+    /// Detik menuju langkah berikutnya; nil kalau tidak ada langkah lagi.
+    func secondsToNext(at elapsed: Double) -> Double? {
+        guard let n = next(after: index(at: elapsed)) else { return nil }
+        let left = n.t - elapsed
+        return left > 0 ? left : nil
+    }
+
     /// 0 sampai 1: seberapa jauh di antara langkah aktif dan langkah berikutnya.
     func progress(at elapsed: Double) -> Double {
         guard let i = index(at: elapsed), let n = next(after: i) else { return 1 }

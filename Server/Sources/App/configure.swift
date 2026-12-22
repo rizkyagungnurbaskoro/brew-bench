@@ -26,7 +26,16 @@ public func configure(_ app: Application) async throws {
     app.migrations.add(CreateBean())
     app.migrations.add(CreateBrew())
     app.migrations.add(CreateFavorite())
+    app.migrations.add(CreateCustomCatalogItem())
     try await app.autoMigrate()
+
+    // Katalog: seed kurasi + coffeeDB (mati kecuali COFFEEDB_ENABLED=1 dan COFFEEDB_API_KEY diisi) + entri pengguna.
+    let seed = try SeedCatalogProvider.load(directory: app.directory.workingDirectory)
+    app.catalog = CatalogServices(seed: seed, providers: [
+        UserCatalogProvider(),
+        SeedCatalogProvider(seed: seed),
+        CoffeeDBProvider(config: .fromEnvironment()),
+    ])
 
     try routes(app)
 }
