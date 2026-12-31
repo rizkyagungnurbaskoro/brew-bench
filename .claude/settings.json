@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "ask": [
+      "Bash(git commit *)",
+      "Bash(git reset *)",
+      "Bash(git clean *)",
+      "Bash(xcrun simctl delete *)",
+      "Bash(xcrun simctl erase *)"
+    ],
+    "deny": [
+      "Read(./iOS/build/**)",
+      "Read(./**/*.store)",
+      "Read(./**/Beta.xcconfig)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push *)",
+      "Bash(xcrun devicectl *)",
+      "Bash(ios-deploy *)",
+      "Bash(*renew-dev-app.sh*)",
+      "Bash(*platform=iOS,id=*)"
+    ]
+  }
+}

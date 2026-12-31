@@ -32,7 +32,9 @@ jobs:
         run: swift test
       - name: Build dan tes server
         working-directory: Server
-        run: swift test
+        # Server/Package.resolved adalah sumber kebenaran: kalau Package.swift menyimpang, langkah ini gagal
+        # alih-alih me-resolve ulang diam-diam.
+        run: swift test --force-resolved-versions
 
   ios:
     runs-on: macos-15

@@ -6,6 +6,7 @@ enum SeedData {
     private static let flag = "seeded.beans.v1"
 
     static func seedBeansIfNeeded(_ context: ModelContext) {
+        guard !BetaConfig.isBeta else { return }   // a beta install starts empty: no personal lineup
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: flag) else { return }
         let existing = (try? context.fetchCount(FetchDescriptor<Bean>())) ?? 0

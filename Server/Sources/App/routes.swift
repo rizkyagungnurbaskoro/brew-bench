@@ -7,4 +7,5 @@ func routes(_ app: Application) throws {
     try v1.register(collection: AuthController())
     try v1.register(collection: SyncController())
     try v1.register(collection: EngineController())
+    try v1.register(collection: CatalogController())
 }

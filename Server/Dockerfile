@@ -5,8 +5,9 @@ WORKDIR /build
 COPY Shared ./Shared
 COPY Server ./Server
 WORKDIR /build/Server
-RUN swift build -c release --static-swift-stdlib
-RUN mkdir /staging && cp "$(swift build -c release --show-bin-path)/App" /staging/ && cp -R Resources /staging/Resources
+# The committed Package.resolved is authoritative: a drifted Package.swift fails the build instead of re-resolving.
+RUN swift build -c release --static-swift-stdlib --force-resolved-versions
+RUN mkdir /staging && cp "$(swift build -c release --force-resolved-versions --show-bin-path)/App" /staging/ && cp -R Resources /staging/Resources
 
 # ---- run ----
 FROM ubuntu:jammy

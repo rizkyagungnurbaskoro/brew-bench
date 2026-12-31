@@ -1,0 +1,4 @@
+# Installed versions; nothing here triggers an install. CI runs the engine tests on Node 20; the engine is plain JavaScript.
+# Xcode (26.3) and Swift (6.2.4) come from the system; XcodeGen from Homebrew.
+[tools]
+node = "26"
